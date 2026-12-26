@@ -1,635 +1,428 @@
-[README (1).md](https://github.com/user-attachments/files/36590532/README.1.md)
 # Tunisian House Price Prediction
 
-An object-oriented machine learning project that collects Tunisian real estate listing data from permitted sources, standardizes and cleans it, and trains models to estimate property listing prices.
+An object-oriented Python machine learning project that collects Tunisian real estate **sale** listings from permitted sources, unifies and cleans a multi-source dataset (Tayara, Mubawab, Menzili, Tecnocasa), and trains scikit-learn regression models to estimate advertised listing prices in TND.
 
-> **University project — Team of 4**
+> **University project — Team of 4 (ENSI MR1 — Programmation & AI)**
 >
-> The main learning objectives are web scraping, object-oriented programming (OOP), data engineering, preprocessing, and machine learning. Model accuracy is not the primary grading criterion; a clear, modular, reproducible pipeline is.
+> Designed around clean object-oriented architecture, BeautifulSoup web scraping, regex text extraction, responsible crawling, reproducible data engineering, and leak-free ML evaluation.
 
 ---
 
 ## Table of Contents
 
 - [Project Overview](#project-overview)
-- [Objectives](#objectives)
-- [Scope and Assumptions](#scope-and-assumptions)
-- [Data Sources](#data-sources)
-- [Data Pipeline](#data-pipeline)
-- [Dataset Schema](#dataset-schema)
-- [Project Architecture](#project-architecture)
-- [OOP Design](#oop-design)
-- [Technologies](#technologies)
+- [OOP Architecture & UML Diagram](#oop-architecture--uml-diagram)
+- [Dataset Schema (23 Columns) & S+N Convention](#dataset-schema-23-columns--sn-convention)
+- [Data Integration & Cleaning Funnel](#data-integration--cleaning-funnel)
+- [Machine Learning Results & Drift Analysis](#machine-learning-results--drift-analysis)
 - [Repository Structure](#repository-structure)
 - [Installation](#installation)
-- [Configuration](#configuration)
 - [Usage](#usage)
-- [Machine Learning](#machine-learning)
-- [Data Quality and Responsible Collection](#data-quality-and-responsible-collection)
 - [Testing](#testing)
-- [Team Responsibilities](#team-responsibilities)
+- [Responsible Scraping & Privacy](#responsible-scraping--privacy)
 - [Git Workflow](#git-workflow)
-- [Project Roadmap](#project-roadmap)
+- [Credits & Attribution](#credits--attribution)
 - [Limitations](#limitations)
-- [Future Improvements](#future-improvements)
-- [Contributors](#contributors)
 
 ---
 
 ## Project Overview
 
-The Tunisian real estate market contains property listings published across different websites, with information presented in different formats and levels of detail. This project aims to collect a small dataset of property listings in selected Tunisian regions and use it to demonstrate a complete machine learning workflow.
+The pipeline runs end to end through modular, testable classes:
 
-The application will:
+1. **Extraction (`scraping/`):** Polite, `robots.txt`-aware scrapers built on `BaseScraper(ABC)` using `requests` + `BeautifulSoup`.
+2. **Legacy Merge (`data/legacy_adapter.py`):** Unifies 6 real Tunisian real estate CSVs from two reference datasets into the canonical 23-column schema while masking PII and harmonizing `S+N` room counts.
+3. **Cleaning (`data/data_cleaner.py`):** Sale-only filtering, non-residential/multi-unit removal, `x1000` price recovery, placeholder price rejection, plausibility bounds, PII verification assertion, cross-source deduplication, and IQR outlier flagging.
+4. **Processing (`data/data_processor.py`):** Official Tunisian governorate/region normalization (24 governorates → 7 INS regions), floor parsing (`etage_num`), amenities & text signals extraction, house built-vs-land surface handling, `S+N` enforcement, and `groupe_bien` grouping.
+5. **Modeling (`features/` & `models/`):** Leak-free scikit-learn `Pipeline` + `ColumnTransformer` comparing a hierarchical median `prix_m2` baseline against `LinearRegression`, `RandomForestRegressor`, and `HistGradientBoostingRegressor`.
+6. **Prediction (`models/price_predictor.py` & `main.py`):** Loads the saved `joblib` bundle and predicts advertised prices with an honest `±median_pct_error` range.
 
-1. Collect publicly accessible listing data from selected sources where automated collection is permitted.
-2. Store the original extracted data.
-3. Convert source-specific fields and values into a common format.
-4. Clean, validate, and deduplicate the records.
-5. Prepare features for machine learning.
-6. Train regression models to estimate a property's advertised sale price.
-7. Save a trained model and expose a reusable prediction interface.
+---
 
-The project is designed with an object-oriented architecture so that each stage can be developed, tested, and maintained independently.
+## OOP Architecture & UML Diagram
 
-## Objectives
+The codebase explicitly demonstrates **abstraction (`ABC`)**, **inheritance (`<|--`)**, **composition (`*--`)**, **aggregation (`o--`)**, **encapsulation (`_protected`, `__private`, `@property`)**, **class variables**, **`@classmethod` / `@staticmethod`**, **dunder methods** (`__len__`, `__getitem__`, `__add__`, `__eq__`, `__str__`, `__repr__`), and **custom exceptions** (`InvalidListingError`, `ScrapingBlockedError`).
 
-### Software Engineering and OOP
+```mermaid
+classDiagram
+    class Listing {
+        -float __prix_dt
+        -float __surface_m2
+        +list SCHEMA_COLUMNS
+        +set ALLOWED_SOURCES
+        +str id
+        +str source
+        +str type_transaction
+        +str type_bien
+        +prix_dt property
+        +surface_m2 property
+        +typologie property
+        +prix_m2 property
+        +from_dict(cls, row) Listing
+        +to_dict(include_origin) dict
+        +fallback_key() tuple
+        +__str__() str
+        +__eq__(other) bool
+    }
 
-- Use classes with clear responsibilities.
-- Apply abstraction and inheritance to support multiple data sources.
-- Use composition to coordinate pipeline components.
-- Keep scraping, cleaning, processing, storage, and modeling separate.
-- Make modules reusable, testable, and easy to extend.
+    class Dataset {
+        -list~Listing~ _items
+        +__len__() int
+        +__getitem__(idx) Listing
+        +__add__(other) Dataset
+        +deduplicate() Dataset
+        +to_dataframe(include_origin) DataFrame
+        +from_csv(cls, path) Dataset
+    }
 
-### Data Engineering
+    class RateLimiter {
+        +float min_delay
+        +float max_delay
+        +wait() float
+    }
 
-- Extract relevant property attributes from listing pages.
-- Preserve raw data for traceability and reprocessing.
-- Standardize fields, locations, units, and value formats.
-- Detect duplicates and invalid records.
-- Export a consistent dataset for analysis and modeling.
+    class RobotsGuard {
+        +is_allowed(url, session) bool
+        +load_rules_from_text(base_url, text) void
+    }
 
-### Machine Learning
+    class BaseScraper {
+        <<abstract>>
+        +int request_count
+        #_session Session
+        #_limiter RateLimiter
+        #_robots RobotsGuard
+        +fetch(url) str
+        +discover_urls(max_urls)* list
+        +parse_listing(url, html, metadata)* Listing
+        +run(max_items, seen_ids) list~Listing~
+    }
 
-- Define a price prediction task as a regression problem.
-- Explore the dataset and its features.
-- Train a baseline model and a second model for comparison.
-- Evaluate the models using suitable regression metrics.
-- Save and reuse the trained model.
+    class TayaraScraper {
+        +discover_urls(max_urls) list
+        +parse_listing(url, html, metadata) Listing
+    }
+    class MubawabScraper {
+        +discover_urls(max_urls) list
+        +parse_listing(url, html, metadata) Listing
+    }
+    class TecnocasaScraper {
+        +discover_urls(max_urls) list
+        +parse_listing(url, html, metadata) Listing
+    }
 
-## Scope and Assumptions
+    class DataCollector {
+        -list~BaseScraper~ _scrapers
+        +collect_all(max_items_per_source, seen_ids) Dataset
+    }
 
-The initial project scope is intentionally limited:
+    class DataStorage {
+        +load_seen_ids(path) set
+        +save_raw_listings(listings, path) void
+        +save_dataset_csv(dataset, path) void
+    }
 
-- **Country:** Tunisia
-- **Regions:** Selected governorates, cities, or neighborhoods agreed on by the team
-- **Property types:** Houses, villas, and/or apartments, depending on available data
-- **Transaction:** Sale listings only
-- **Target variable:** Advertised property price in Tunisian dinars (TND)
-- **Dataset size:** A small educational dataset; the target number will depend on source availability and permitted collection
-- **Model goal:** Demonstrate a working end-to-end ML pipeline, not produce a market-grade valuation system
+    class LegacyCsvAdapter {
+        +load_yahyahouimdi(dir) Dataset
+        +load_chebil_ilef(dir) Dataset
+        +load_all(y_dir, c_dir) Dataset
+    }
 
-Sale prices and rental prices must not be mixed in the same target column. Rental listings can be added later as a separate task with a separate target definition.
+    class DataCleaner {
+        +clean(dataset) DataFrame
+        +clean_dataframe(df) DataFrame
+        +get_report() str
+    }
 
-## Data Sources
+    class DataProcessor {
+        +process(df) DataFrame
+        +build_train_ready(df) DataFrame
+        +get_report() str
+    }
 
-Potential Tunisian real estate sources to investigate include:
+    class FeatureEngineer {
+        +select_features(df) tuple
+        +build_preprocessor(model_kind) ColumnTransformer
+    }
 
-- [Mubawab Tunisia](https://www.mubawab.tn/)
-- [Tayara Tunisia](https://www.tayara.tn/)
-- [Immobilier.tn](https://www.immobilier.tn/)
+    class ModelTrainer {
+        -FeatureEngineer _feature_engineer
+        +train_and_compare(df) dict
+        +save(path) void
+    }
 
-These are candidate sources, not a guarantee that automated scraping is permitted or technically available. Before collecting data, the team must review each source's terms of use, robots.txt, access restrictions, and any applicable rules. Obtain permission or use an authorized feed/dataset when required.
+    class PricePredictor {
+        +predict(listing) float
+        +predict_with_range(listing) dict
+    }
 
-The scraper should only collect necessary listing attributes. Do not collect personal contact details or bypass authentication, access controls, CAPTCHAs, or other technical restrictions.
+    class Pipeline {
+        -DataStorage _storage
+        -LegacyCsvAdapter _adapter
+        -DataCleaner _cleaner
+        -DataProcessor _processor
+        -ModelTrainer _trainer
+        +run_scrape() Dataset
+        +run_prepare_data() tuple
+        +run_train() dict
+        +run_full() dict
+    }
 
-## Data Pipeline
+    BaseScraper *-- RateLimiter : composition
+    BaseScraper *-- RobotsGuard : composition
+    BaseScraper <|-- TayaraScraper : inherits
+    BaseScraper <|-- MubawabScraper : inherits
+    BaseScraper <|-- TecnocasaScraper : inherits
+    DataCollector o-- BaseScraper : aggregation
+    Dataset o-- Listing : contains
+    ModelTrainer *-- FeatureEngineer : composition
+    Pipeline *-- DataStorage : composition
+    Pipeline *-- LegacyCsvAdapter : composition
+    Pipeline *-- DataCleaner : composition
+    Pipeline *-- DataProcessor : composition
+    Pipeline *-- ModelTrainer : composition
+    DataCollector --> Listing : produces
+```
 
-The planned workflow is:
+### Mapping to Course Concepts
+
+| OOP / Scraping Concept | Where It Lives |
+|---|---|
+| Class vs instance attributes | `BaseScraper.request_count`, `Listing.SCHEMA_COLUMNS`, `Listing.ALLOWED_SOURCES` |
+| Encapsulation & `@property` validation | `Listing.__prix_dt`, `Listing.__surface_m2`, read-only `Listing.typologie` & `Listing.prix_m2` |
+| `@classmethod` & `@staticmethod` | `Listing.from_dict`, `Dataset.from_csv`, `TextExtractor.*` regex helpers |
+| Dunder methods | `Listing` (`__str__`, `__repr__`, `__eq__`, `__hash__`), `Dataset` (`__len__`, `__getitem__`, `__iter__`, `__add__`) |
+| `ABC`, inheritance, `super()`, polymorphism | `BaseScraper(ABC)` → `TayaraScraper`, `MubawabScraper`, `TecnocasaScraper` |
+| Composition vs Aggregation | `BaseScraper *-- RateLimiter/RobotsGuard`, `Pipeline *-- Storage/Cleaner/Processor/Trainer`, `DataCollector o-- BaseScraper` |
+| Custom exceptions | `InvalidListingError(ValueError)`, `ScrapingBlockedError(RuntimeError)` |
+| Regular expressions (`re`) | `TextExtractor` (prices, surfaces, `S+N`, FR/AR transaction/negation, PII masking, `robots.txt` wildcards) |
+| BeautifulSoup (`bs4`) | `MubawabScraper` (`find_all` + custom tag filter `_is_feature_tag`), `TayaraScraper` (`<script id="__NEXT_DATA__">`), `TecnocasaScraper` (Vue `:estate` + HTML description cleanup) |
+
+---
+
+## Dataset Schema (23 Columns) & S+N Convention
+
+The canonical export (`data/processed/merged_listings_23col.csv`) strictly follows this UTF-8, PII-free 23-column schema:
 
 ```text
-Approved real estate sources
-            |
-            v
-      Source scrapers
-            |
-            v
-       Raw listings
-       JSON / CSV
-            |
-            v
-   Standardization and
-     data validation
-            |
-            v
-     Cleaning and
-    deduplication
-            |
-            v
-   Unified processed
-        dataset
-            |
-            v
- Feature engineering and
-     preprocessing
-            |
-            v
-   Train / test split
-            |
-            v
-    Model training
-            |
-            v
- Model evaluation and
-       persistence
-            |
-            v
-    Price prediction
+id, source, url, type_transaction, type_bien, titre, gouvernorat, ville,
+prix_dt, surface_m2, nb_pieces, nb_chambres, nb_salles_bain, etage,
+ascenseur, parking, piscine, climatisation, chauffage_central, meuble,
+description_brute, date_scraping, date_publication
 ```
 
-### Pipeline stages
+- **Prices:** in Tunisian Dinars (`DT`).
+- **Surface:** in square meters (`m²`).
+- **`type_transaction`:** `vente` / `location` / `inconnu` (cleaned dataset keeps `vente` only).
+- **`type_bien`:** `appartement` / `maison_villa`.
+- **`id`:** prefixed with source name (e.g., `tayara_...`, `mubawab_...`, `tecnocasa_...`, `menzili_legacy_0001`).
+- **Unknown values:** empty string in CSV (`NaN` in pandas).
+- **Encoding & privacy:** UTF-8, zero seller phone numbers or emails.
+- **`S+N` convention:** **`S+1` = 1 bedroom + 1 living room (salon)** → `nb_chambres = 1`, `nb_pieces = 2`. In general, `nb_pieces = nb_chambres + 1` (e.g., studio/`S+0` → `0 / 1`, `S+2` → `2 / 3`, `S+3` → `3 / 4`). Verified 100% across all **9,228** rows that contain both counts. Because `nb_pieces` is linearly redundant with `nb_chambres`, `FeatureEngineer` passes `nb_chambres` only to regression models.
 
-1. **Extraction:** Each website scraper retrieves listing information and returns raw records.
-2. **Raw storage:** Preserve extracted records before transformations.
-3. **Standardization:** Map source-specific field names and values to the common schema.
-4. **Cleaning:** Validate prices, areas, types, locations, and required fields; remove duplicates and unusable records.
-5. **Processing:** Normalize text, convert numeric values, and prepare missing values.
-6. **Feature engineering:** Create useful features such as price per square meter where appropriate.
-7. **Training:** Fit regression models using the prepared data.
-8. **Evaluation:** Report metrics on a held-out test set.
-9. **Persistence and prediction:** Save the fitted preprocessing/model pipeline and use it for future predictions.
+---
 
-## Dataset Schema
+## Data Integration & Cleaning Funnel
 
-The processed dataset will use a unified schema. Fields that are unavailable in a listing should be represented as missing values rather than guessed.
+Merged from 6 raw CSVs stored PII-sanitized under `data/raw/`:
 
-| Field | Type | Description | Required |
+| Origin | Sources | Raw Rows | Coverage |
 |---|---|---|---|
-| `listing_id` | String | Unique internal listing identifier | Yes |
-| `source` | String | Website or dataset source | Yes |
-| `property_type` | String | Apartment, house, villa, etc. | Yes |
-| `transaction_type` | String | Sale (initial scope) | Yes |
-| `governorate` | String | Tunisian governorate | Preferred |
-| `city` | String | City or locality | Preferred |
-| `price_tnd` | Float | Advertised price in TND; target variable | Yes |
-| `surface_m2` | Float | Property area in square meters | Yes |
-| `rooms` | Integer | Total rooms, if available | No |
-| `bedrooms` | Integer | Number of bedrooms | No |
-| `bathrooms` | Integer | Number of bathrooms | No |
-| `has_garden` | Boolean | Whether a garden is listed | No |
-| `has_garage` | Boolean | Whether a garage is listed | No |
-| `description` | String | Listing description | No |
-| `listing_url` | String | Source listing URL, where retained | Preferred |
-| `scraped_at` | Date | Date the record was collected | Yes |
+| `yahyahouimdi` | `tayara`, `mubawab`, `tecnocasa` | 5,490 | Nationwide (24 governorates), `appartement` + `maison_villa`, 2026 |
+| `chebil_ilef` | `menzili`, `mubawab`, `tayara` | 6,071 | Grand Tunis `appartement` (older snapshot) |
 
-### Example processed record
+*(Note: 193 unmasked phone/email cells in `chebil_ilef/apartments_db.mubawab.csv` were sanitized to `[tel]` / `[email]` during import.)*
 
-```json
-{
-  "listing_id": "sourceA_123",
-  "source": "sourceA",
-  "property_type": "villa",
-  "transaction_type": "sale",
-  "governorate": "Ariana",
-  "city": "La Soukra",
-  "price_tnd": 650000,
-  "surface_m2": 250,
-  "rooms": 5,
-  "bedrooms": 4,
-  "bathrooms": 2,
-  "has_garden": true,
-  "has_garage": true,
-  "description": "Villa avec jardin et garage",
-  "listing_url": "https://example.com/listing/123",
-  "scraped_at": "2026-12-19"
-}
-```
+Funnel summary (see [cleaning_report.md](data/processed/cleaning_report.md)):
 
-This is an illustrative example only, not a real collected listing.
+- Valid listings loaded via `Listing.from_dict`: **10,544** (after initial `Dataset` deduplication / invalid row skips)
+- Sale-only filter (`vente`): **10,181** (363 dropped)
+- Non-residential / multi-unit / buyer-search filter: **10,060** (121 dropped)
+- Thousands heuristic (`x1000`): 458 scaled, 32 invalidated; placeholder prices (`1 111 000`, `1 234 567`, ...): 22 invalidated
+- Bounds enforced (`prix_dt` `[50k; 10M]`, `surface_m2` `[30; 2,500]`, `prix_m2` `[300; 15,000]`)
+- Cross-source & fallback deduplication (preferring richer / newer rows): **9,904** final cleaned rows
+  - By source: `tayara` **3,967** · `mubawab` **2,953** · `menzili` **1,825** · `tecnocasa` **1,159**
+  - By property type: `appartement` **7,815** · `maison_villa` **2,089**
+  - By origin: `chebil_ilef` **5,535** · `yahyahouimdi` **4,369**
+- IQR × 2.5 outliers flagged: **73**
+- **Train-ready rows (valid `prix_dt`):** **8,806** (verified **0** leftover phone numbers/emails in `titre` and `description_brute`)
 
-## Project Architecture
+![Median price per m2 by governorate](reports/figures/prix_m2_by_governorate.png)
 
-The codebase is organized by responsibility:
+---
 
-- `scraping/` — source-specific extraction and scraper coordination
-- `data/` — listing representation, storage, cleaning, and standardization
-- `features/` — feature engineering and transformations
-- `models/` — training, evaluation, and prediction
-- `pipeline/` — end-to-end workflow orchestration
-- `utils/` — shared utilities such as logging
-- `tests/` — automated tests for individual components
+## Machine Learning Results & Drift Analysis
 
-## OOP Design
+Evaluated on a **locked held-out test set** (`N = 1,762`, 20% split stratified by `type_bien + data_origin`, `random_state = 42`). All imputers, scalers, and encoders fit strictly on training data inside a scikit-learn `Pipeline` + `ColumnTransformer`. **`prix_m2` is strictly excluded from model input features** to prevent target leakage.
 
-| Class | Responsibility |
-|---|---|
-| `BaseScraper` | Abstract interface shared by all source scrapers |
-| `WebsiteAScraper` | Extract raw listings from source A |
-| `WebsiteBScraper` | Extract raw listings from source B |
-| `DataCollector` | Coordinate scrapers and combine their results |
-| `Listing` | Represent and validate a property listing |
-| `DataStorage` | Save and load raw and processed data |
-| `DataCleaner` | Remove duplicates and invalid records; handle data quality rules |
-| `DataProcessor` | Standardize values and prepare a consistent dataset |
-| `FeatureEngineer` | Create or select features for the model |
-| `ModelTrainer` | Build, train, and evaluate regression models |
-| `PricePredictor` | Load a saved model and generate predictions |
-| `Pipeline` | Coordinate the complete workflow |
+| Model | MAE (DT) | RMSE (DT) | R² | Median % Error | Within ±20% |
+|---|---:|---:|---:|---:|---:|
+| `baseline_median_prix_m2` | 142,410 | 329,565 | 0.346 | 21.3% | 48.0% |
+| `linear_regression` (log target) | 143,455 | 445,229 | -0.194 | 22.0% | 46.8% |
+| `random_forest` (log target) | 129,015 | 277,828 | 0.535 | 20.9% | 48.4% |
+| **`hist_gradient_boosting` (best)** | **117,534** | **257,041** | **0.602** | **18.1%** | **54.8%** |
 
-The source-specific scraper classes inherit from `BaseScraper`. The pipeline uses composition to coordinate independent components. Each class should have a focused responsibility and a small, documented public interface.
+*(Unregularized log-target `LinearRegression` suffers extreme `expm1` tail errors on rare categories, demonstrating why regularized/tree models outperform plain OLS on noisy real estate data.)*
 
-## Technologies
+![Model comparison](reports/figures/model_comparison.png)
 
-- **Python 3.10+** — main programming language
-- **Requests** — HTTP requests, when permitted by the source
-- **Beautiful Soup 4** — HTML parsing
-- **Pandas** — tabular data processing
-- **NumPy** — numerical operations
-- **Scikit-learn** — preprocessing, regression, and evaluation
-- **Joblib** — model persistence
-- **PyYAML** — configuration files
-- **Matplotlib / Seaborn** — exploratory analysis and visualization
-- **Pytest** — testing
-- **Jupyter Notebook** — exploratory data analysis
-- **Git and GitHub** — collaboration and version control
+### Per-Origin Breakdown & Temporal Drift
 
-If a source requires client-side rendering and permits automated access, a browser automation tool such as Playwright may be evaluated. Start with simpler tools and add dependencies only when needed.
+Because `chebil_ilef` covers older Grand Tunis apartments only while `yahyahouimdi` covers all of Tunisia (including villas/houses) in 2026, we evaluate both separately:
+
+| Data Origin | Test N | MAE (DT) | Median % Error | Within ±20% | Grand Tunis Apt Median `prix_m2` |
+|---|---:|---:|---:|---:|---:|
+| `chebil_ilef` | 967 | 88,852 | 16.3% | 59.6% | 2,600 DT/m² |
+| `yahyahouimdi` | 795 | 152,422 | 20.4% | 48.9% | 2,730 DT/m² |
+
+Observed drift on comparable Grand Tunis apartments is **+5.0% median** (`2,600` → `2,730 DT/m²`).
+
+![Price drift Grand Tunis apartments](reports/figures/price_drift_grand_tunis.png)
+
+---
 
 ## Repository Structure
 
 ```text
 tunisian-house-price-prediction/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── .env.example
-├── config/
-│   └── config.yaml
+├── config/config.yaml
 ├── data/
-│   ├── raw/
-│   │   ├── source_a/
-│   │   └── source_b/
+│   ├── README.md
+│   ├── raw/{yahyahouimdi,chebil_ilef}/
 │   ├── interim/
-│   ├── processed/
-│   └── README.md
-├── notebooks/
-│   └── exploratory_data_analysis.ipynb
-├── models/
-│   └── .gitkeep
+│   └── processed/
+│       ├── merged_listings_23col.csv
+│       ├── dataset_immo_tunisie_clean.csv
+│       ├── dataset_immo_tunisie_train_ready.csv
+│       └── cleaning_report.md
+├── models/.gitkeep
+├── notebooks/exploratory_data_analysis.ipynb
 ├── reports/
+│   ├── model_metrics.json
 │   └── figures/
-├── src/
-│   └── house_price_prediction/
-│       ├── __init__.py
-│       ├── scraping/
-│       │   ├── __init__.py
-│       │   ├── base_scraper.py
-│       │   ├── source_a_scraper.py
-│       │   ├── source_b_scraper.py
-│       │   └── data_collector.py
-│       ├── data/
-│       │   ├── __init__.py
-│       │   ├── listing.py
-│       │   ├── data_storage.py
-│       │   ├── data_cleaner.py
-│       │   └── data_processor.py
-│       ├── features/
-│       │   ├── __init__.py
-│       │   └── feature_engineer.py
-│       ├── models/
-│       │   ├── __init__.py
-│       │   ├── model_trainer.py
-│       │   └── price_predictor.py
-│       ├── pipeline/
-│       │   ├── __init__.py
-│       │   └── pipeline.py
-│       └── utils/
-│           ├── __init__.py
-│           └── logger.py
+├── src/house_price_prediction/
+│   ├── utils/      # logger.py, text_extractor.py, robots_guard.py
+│   ├── data/       # exceptions.py, listing.py, dataset.py, data_storage.py,
+│   │               # legacy_adapter.py, data_cleaner.py, data_processor.py
+│   ├── scraping/   # rate_limiter.py, base_scraper.py, tayara_scraper.py,
+│   │               # mubawab_scraper.py, tecnocasa_scraper.py, data_collector.py
+│   ├── features/   # feature_engineer.py
+│   ├── models/     # model_trainer.py, price_predictor.py
+│   └── pipeline/   # pipeline.py
 ├── tests/
-│   ├── test_scraper.py
-│   ├── test_listing.py
-│   ├── test_data_cleaner.py
-│   ├── test_data_processor.py
-│   └── test_model.py
-└── main.py
+│   ├── fixtures/   # offline HTML snapshots (no live requests in tests)
+│   └── test_*.py   # 36 unit & integration tests
+├── main.py
+├── pyproject.toml
+└── requirements.txt
 ```
+
+---
 
 ## Installation
 
-### Prerequisites
+Requires Python 3.10+.
 
-- Python 3.10 or newer
-- Git
-- A GitHub account
-- An IDE such as VS Code or PyCharm
-
-### Clone the repository
-
-```bash
-git clone https://github.com/YOUR-USERNAME/tunisian-house-price-prediction.git
-cd tunisian-house-price-prediction
+```fish
+# Using uv (recommended) — fish shell
+uv venv --python 3.12 .venv
+source .venv/bin/activate.fish
+uv pip install -r requirements.txt
 ```
 
-### Create and activate a virtual environment
-
-**Windows (PowerShell):**
-
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-**Windows (Command Prompt):**
-
-```cmd
-python -m venv .venv
-.venv\Scripts\activate.bat
-```
-
-**Linux / macOS:**
+For bash/zsh:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-### Install dependencies
-
-```bash
-python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## Configuration
-
-Keep configurable values out of source code. Use `config/config.yaml` for project settings such as:
-
-- Selected sources
-- Selected locations
-- Request delay and timeout
-- Raw and processed data paths
-- Dataset output filename
-- Model output path
-- Training/test split settings
-- Random seed
-
-Example configuration:
-
-```yaml
-project:
-  name: tunisian-house-price-prediction
-
-data:
-  raw_dir: data/raw
-  interim_dir: data/interim
-  processed_dir: data/processed
-  output_file: house_listings.csv
-
-scraping:
-  request_timeout: 15
-  delay_seconds: 3
-  max_pages_per_source: 10
-
-model:
-  test_size: 0.2
-  random_state: 42
-  model_path: models/house_price_model.joblib
-```
-
-These values are starting examples and should be adjusted based on source rules and project requirements.
+---
 
 ## Usage
 
-The final project should provide a single entry point for running the complete pipeline.
+```fish
+# Show CLI options
+python main.py --help
 
-```bash
-python main.py
+# Run full merge + clean + process + train pipeline (offline, no live scraping)
+python main.py --mode full
+
+# Run individual stages
+python main.py --mode prepare
+python main.py --mode train
+
+# Optional polite live scraping (respects robots.txt and rate limits)
+python main.py --mode scrape --sources tayara,tecnocasa --max-items 10
+
+# Predict price for a single property (S+2 = 2 bedrooms + salon)
+python main.py --mode predict \
+  --type-bien appartement \
+  --region "Grand Tunis" \
+  --gouvernorat Ariana \
+  --ville ennasr \
+  --surface 120 \
+  --chambres 2 \
+  --salles-bain 2 \
+  --etage 2 \
+  --ascenseur --parking --climatisation --chauffage-central
 ```
 
-The pipeline is expected to:
-
-1. Initialize configured scrapers.
-2. Collect listing records.
-3. Save raw data.
-4. Standardize and clean the records.
-5. Save the processed dataset.
-6. Prepare features and train a model.
-7. Evaluate the model.
-8. Save the fitted model and preprocessing pipeline.
-
-The exact commands may be extended as the project develops, for example to run scraping, processing, training, or prediction separately.
-
-## Machine Learning
-
-### Problem type
-
-This is a **supervised regression problem**.
-
-- **Input features:** Property type, location, surface area, rooms, bedrooms, bathrooms, and other reliably collected attributes
-- **Target:** Advertised sale price in TND
-
-### Candidate models
-
-1. **Linear Regression** — simple baseline that is easy to explain.
-2. **Random Forest Regressor** — captures nonlinear relationships and feature interactions.
-
-The team may compare both models, but should prioritize a clear, reproducible training workflow over extensive tuning.
-
-### Preprocessing
-
-Typical preprocessing steps include:
-
-- Imputing missing numeric values
-- Imputing missing categorical values
-- One-hot encoding categorical features
-- Scaling numeric features when appropriate for the chosen model
-- Splitting data into training and test sets
-
-Preprocessing should be fitted on training data only. Use a scikit-learn `Pipeline` and `ColumnTransformer` to keep preprocessing and model inference consistent and avoid data leakage.
-
-### Evaluation
-
-Useful regression metrics include:
-
-- **MAE (Mean Absolute Error):** Average absolute prediction error in TND
-- **RMSE (Root Mean Squared Error):** Penalizes larger errors more strongly
-- **R²:** Indicates how much target variance is explained by the model on the evaluation set
-
-Metrics should be reported honestly and interpreted in light of the small, potentially biased dataset. Accuracy is not the main grading criterion for this project.
-
-## Data Quality and Responsible Collection
-
-Real estate listing data can be inconsistent or duplicated. The project should document its data quality decisions.
-
-- Preserve raw data so cleaning can be repeated.
-- Use consistent units (TND and square meters).
-- Reject records with missing or invalid target prices or property areas.
-- Detect duplicate listings using source IDs, URLs, and carefully chosen fallback keys.
-- Normalize text and location names consistently.
-- Treat missing values as unknown; do not invent listing attributes.
-- Investigate extreme values instead of removing them automatically.
-- Avoid mixing sale and rental listings.
-- Record the collection date and source.
-- Respect website terms, access rules, and applicable laws.
-- Use reasonable request rates and avoid collecting personal information.
-
-## Testing
-
-Use `pytest` to test individual modules and the integrated pipeline.
-
-Example:
-
-```bash
-pytest
-```
-
-Suggested tests:
-
-- Listing validation rejects non-positive prices and areas.
-- Cleaner removes duplicates and invalid records.
-- Processor converts and standardizes expected input formats.
-- Storage saves and reloads records correctly.
-- Scraper parser works against saved HTML fixtures.
-- Model trainer can fit a small synthetic or test dataset.
-- Predictor returns a numeric prediction for valid input.
-- Pipeline handles empty or malformed source results gracefully.
-
-Tests should not repeatedly scrape live websites. Use saved HTML samples, mocked HTTP responses, or synthetic data for reliable automated testing.
-
-## Team Responsibilities
-
-Suggested division for a team of four:
-
-| Team member | Main responsibility |
-|---|---|
-| Student 1 | Scraping architecture and source A scraper |
-| Student 2 | Listing model, storage, cleaning, and standardization |
-| Student 3 | Feature engineering, ML training, evaluation, and prediction |
-| Student 4 | Pipeline integration, second scraper or shared module, tests, configuration, and documentation |
-
-Responsibilities can be adjusted based on experience. Everyone should contribute code and participate in code reviews and integration.
-
-## Git Workflow
-
-Use feature branches and Pull Requests:
+Example output:
 
 ```text
-main
-├── feature/base-scraper
-├── feature/source-a-scraper
-├── feature/data-cleaner
-├── feature/data-processor
-├── feature/model-trainer
-├── feature/pipeline
-└── feature/tests
+Estimated price (hist_gradient_boosting): 378,500 DT
+Range (±18.1% median test error): 310,200 DT – 446,800 DT
 ```
-
-Example:
-
-```bash
-git checkout -b feature/data-cleaner
-
-# Implement and test your changes
-
-git add src/
-git commit -m "Implement data cleaning module"
-git push origin feature/data-cleaner
-```
-
-Open a Pull Request and request a teammate review before merging.
-
-Team rules:
-
-- Do not push directly to `main`.
-- Keep branches focused on one feature.
-- Use descriptive commit messages.
-- Review changes before merging.
-- Do not commit virtual environments, secrets, or large generated data files.
-- Agree on class interfaces and the dataset schema before parallel development.
-
-## Project Roadmap
-
-### Phase 1 — Setup and design
-
-- [ ] Create the GitHub repository
-- [ ] Set up the Python environment and dependencies
-- [ ] Create the package and folder structure
-- [ ] Agree on the dataset schema and class interfaces
-- [ ] Investigate and approve data sources
-- [ ] Create GitHub Issues and assign responsibilities
-
-### Phase 2 — Data collection
-
-- [ ] Implement the base scraper
-- [ ] Implement the first permitted source scraper
-- [ ] Extract a sample of listings
-- [ ] Validate extracted fields
-- [ ] Save raw records
-- [ ] Add a second source if feasible
-
-### Phase 3 — Data engineering
-
-- [ ] Implement the `Listing` class
-- [ ] Implement data storage
-- [ ] Implement cleaning and validation
-- [ ] Implement standardization and processing
-- [ ] Deduplicate records
-- [ ] Export the unified processed dataset
-
-### Phase 4 — Machine learning
-
-- [ ] Perform exploratory data analysis
-- [ ] Select and prepare features
-- [ ] Implement a baseline regression model
-- [ ] Implement a second model
-- [ ] Evaluate and compare models
-- [ ] Save the trained pipeline
-- [ ] Implement a reusable prediction interface
-
-### Phase 5 — Integration and presentation
-
-- [ ] Connect all modules through the main pipeline
-- [ ] Add unit tests and integration tests
-- [ ] Verify the workflow from raw data to prediction
-- [ ] Document architecture and design choices
-- [ ] Prepare example predictions and visualizations
-- [ ] Prepare the final report and demonstration
-
-## Limitations
-
-- The dataset will be small compared with real-world market datasets.
-- Listing prices are advertised prices, not confirmed transaction prices.
-- Some property attributes may be missing or inconsistently described.
-- Selected regions and websites may introduce geographic or source bias.
-- Duplicate listings or outdated advertisements may remain.
-- A model trained on this dataset should not be used for financial or property valuation decisions.
-
-## Future Improvements
-
-Possible extensions include:
-
-- Add more permitted data sources and locations.
-- Build a Streamlit interface for interactive predictions.
-- Visualize listing prices and price per square meter by location.
-- Add feature importance or model explainability.
-- Improve duplicate detection and location normalization.
-- Track changes in listings over time, where permitted.
-- Compare additional regression models.
-- Package the pipeline as a command-line application.
-
-## Contributors
-
-This project is developed by a team of four students as part of a university project.
-
-- Student 1 — Scraping
-- Student 2 — Data engineering
-- Student 3 — Machine learning
-- Student 4 — Architecture and integration
-
-Add contributor names and GitHub profile links here.
 
 ---
 
-**Disclaimer:** This project is for educational purposes. Data collection must comply with the rules and terms of the selected sources. Predictions are estimates of advertised listing prices and are not professional real estate valuations.
+## Testing
+
+All 36 automated tests run completely offline using mocked HTTP sessions, saved HTML fixtures, and synthetic datasets:
+
+```fish
+pytest
+```
+
+Covers: regex & PII masking, wildcard `robots.txt` rules (incl. Mubawab `Disallow: /*:`), `Listing` encapsulation & dunders, `Dataset` operations, abstract `BaseScraper`, circuit breaker on 403/429/CAPTCHA, all 3 site parsers (incl. Mubawab photo-count price bug fix & Tecnocasa `:estate` JSON), `DataCollector` aggregation, `LegacyCsvAdapter` `S+N` conversion & PII masking, `DataCleaner`, `DataProcessor`, leakage guards, `ModelTrainer`, `PricePredictor`, and `Pipeline`.
+
+---
+
+## Responsible Scraping & Privacy
+
+- Wildcard-aware `RobotsGuard` checks `robots.txt` before every request.
+  - **Mubawab:** `Disallow: /*:` blocks `:p:2` pagination — `MubawabScraper` strictly requests **page 1 only** per `(governorate, property_type)`.
+- Jittered rate limiting (`1.5–3.5s` between requests) via `RateLimiter`.
+- Circuit breaker raises `ScrapingBlockedError` immediately on `403`, `429`, or CAPTCHA markers (never bypasses protections).
+- Never reads or stores seller contact objects (`adUserData`, `publisher`, `agency`, `agent`).
+- Masks phone numbers and email addresses in free text (`[tel]` / `[email]`) and **asserts zero PII** during cleaning.
+
+---
+
+## Git Workflow
+
+- Do not push directly to `main`; develop on feature branches and open Pull Requests.
+- Never commit `.venv/`, `.env`, secrets, or `.joblib` model binaries.
+- Keep `pytest` green before opening a PR.
+
+---
+
+## Credits & Attribution
+
+This project builds upon and refactors ideas and public datasets from two Tunisian open-source repositories, re-architected into a modular OOP pipeline using `BeautifulSoup`, `requests`, and `scikit-learn`:
+
+1. **[yahyahouimdi/Tunisian-real-estate-price-prediction-model](https://github.com/yahyahouimdi/Tunisian-real-estate-price-prediction-model)** (MIT License, © 2026 Yahya Houimdi) — primary scraping structure, regex/location normalization ideas, 23-column French schema, and Tayara/Mubawab/Tecnocasa raw CSVs (`data/raw/yahyahouimdi/`).
+2. **[Chebil-Ilef/Apartment-Price-Predictor](https://github.com/Chebil-Ilef/Apartment-Price-Predictor)** — legacy Grand Tunis apartment CSVs from Menzili, Mubawab, and Tayara (`data/raw/chebil_ilef/`, PII-masked before storage).
+
+All OOP refactoring, unified `S+N` (`nb_pieces = nb_chambres + 1`) standardization, `BeautifulSoup` filter parsers, PII sanitization/assertions, cross-source deduplication, drift evaluation, CLI, and offline test suite were written for this repository.
+
+---
+
+## Limitations
+
+- Advertised listing prices are not final transaction prices.
+- `chebil_ilef` data is Grand Tunis apartments only and older than `yahyahouimdi`'s 2026 listings.
+- Free-text descriptions leave many amenities unmentioned (encoded distinctly as unknown rather than `False`).
+- Predictions are educational estimates and not professional real estate valuations.

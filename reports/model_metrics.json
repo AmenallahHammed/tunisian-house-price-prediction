@@ -1,0 +1,89 @@
+{
+  "best_model_name": "hist_gradient_boosting",
+  "feature_columns": [
+    "surface_m2",
+    "surface_terrain_m2",
+    "nb_chambres",
+    "nb_salles_bain",
+    "etage_num",
+    "ascenseur",
+    "parking",
+    "piscine",
+    "climatisation",
+    "chauffage_central",
+    "meuble",
+    "neuf_promoteur",
+    "haut_standing",
+    "jardin",
+    "vue_mer",
+    "terrasse",
+    "cuisine_equipee",
+    "a_renover",
+    "type_bien",
+    "region",
+    "gouvernorat",
+    "ville"
+  ],
+  "metrics": {
+    "baseline_median_prix_m2": {
+      "mae": 142409.87891081566,
+      "rmse": 329564.9604354678,
+      "r2": 0.3456809652966456,
+      "median_pct_error": 21.25374251497006,
+      "within_20_pct": 47.95686719636777,
+      "n_samples": 1762
+    },
+    "linear_regression": {
+      "mae": 143454.73678281042,
+      "rmse": 445228.54637581535,
+      "r2": -0.1941901817674776,
+      "median_pct_error": 22.024544487656662,
+      "within_20_pct": 46.82179341657208,
+      "n_samples": 1762
+    },
+    "random_forest": {
+      "mae": 129014.62508362393,
+      "rmse": 277828.24784187594,
+      "r2": 0.534992141427264,
+      "median_pct_error": 20.905925135169703,
+      "within_20_pct": 48.41089670828604,
+      "n_samples": 1762
+    },
+    "hist_gradient_boosting": {
+      "mae": 117534.43613201797,
+      "rmse": 257041.3127677565,
+      "r2": 0.6019722481188234,
+      "median_pct_error": 18.05700505431074,
+      "within_20_pct": 54.76730987514189,
+      "n_samples": 1762
+    }
+  },
+  "origin_breakdown": {
+    "chebil_ilef": {
+      "mae": 88851.99135873836,
+      "rmse": 165271.3927594379,
+      "r2": 0.6754117983629118,
+      "median_pct_error": 16.339853472309905,
+      "within_20_pct": 59.56566701137539,
+      "n_samples": 967
+    },
+    "yahyahouimdi": {
+      "mae": 152422.39096945367,
+      "rmse": 336467.9772853842,
+      "r2": 0.5587987947386142,
+      "median_pct_error": 20.375414501621012,
+      "within_20_pct": 48.930817610062896,
+      "n_samples": 795
+    }
+  },
+  "beats_baseline": true,
+  "use_log_target": true,
+  "split_info": {
+    "n_total": 8806,
+    "n_train": 7044,
+    "n_test": 1762,
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratify": "type_bien+data_origin"
+  }
+}
