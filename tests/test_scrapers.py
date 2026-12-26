@@ -14,6 +14,7 @@ from house_price_prediction.data.exceptions import ScrapingBlockedError
 from house_price_prediction.data.listing import Listing
 from house_price_prediction.scraping.base_scraper import BaseScraper
 from house_price_prediction.scraping.data_collector import DataCollector
+from house_price_prediction.scraping.menzili_scraper import MenziliScraper
 from house_price_prediction.scraping.mubawab_scraper import MubawabScraper
 from house_price_prediction.scraping.rate_limiter import RateLimiter
 from house_price_prediction.scraping.tayara_scraper import TayaraScraper
@@ -57,6 +58,7 @@ def _allow_all_guard() -> RobotsGuard:
         "https://www.tayara.tn",
         "https://www.mubawab.tn",
         "https://www.tecnocasa.tn",
+        "https://www.menzili.tn",
     ):
         guard.load_rules_from_text(base, "User-agent: *\nAllow: /\n")
     return guard
@@ -324,3 +326,154 @@ def test_data_collector_aggregation_and_blocked_source_isolation():
     assert len(dataset) == 1
     blocked.run.assert_called_once()
     working.run.assert_called_once()
+
+
+def test_tayara_title_sn_overrides_misclicked_dropdown():
+    html = """
+    <html><body>
+      <script id="__NEXT_DATA__" type="application/json">{
+        "props": {"pageProps": {"adDetails": {
+          "id": "6b2ebd2b6e3f411b92131b83",
+          "title": "Appartement S+1 à côté de carrefour la Marsa",
+          "description": "Bel appartement S+1 au calme",
+          "price": 210000,
+          "location": {"governorate": "Tunis", "delegation": "La Marsa"},
+          "adParams": [
+            {"label": "Type de transaction", "value": "À Vendre"},
+            {"label": "Superficie", "value": "72"},
+            {"label": "Salles de bains", "value": "1"},
+            {"label": "Chambres", "value": "2"}
+          ]
+        }}}
+      }</script>
+    </body></html>
+    """
+    scraper = TayaraScraper(min_delay=0, max_delay=0, robots_guard=_allow_all_guard())
+    listing = scraper.parse_listing(
+        "https://www.tayara.tn/item/appartements/tunis/la-marsa/s1/6b2ebd2b6e3f411b92131b83/",
+        html,
+    )
+    assert listing is not None
+    assert listing.nb_chambres == 1
+    assert listing.nb_pieces == 2
+    assert listing.date_scraping is not None
+
+
+def test_mubawab_real_dom_json_ld_and_prix_a_consulter():
+    html = """
+    <html><head>
+      <script type="application/ld+json">{
+        "@context": "https://schema.org",
+        "@type": "RealEstateListing",
+        "name": "A vendre S3 à El Aouina",
+        "description": "Bel appartement S+3. Contact 00\\u00a0216 22\\u00a0308 176",
+        "datePosted": "2024-11-26"
+      }</script>
+    </head><body>
+      <nav>Le 1er site immobilier de la Tunisie Immobilier neuf Blog</nav>
+      <h1>A vendre S3 à El Aouina</h1>
+      <h3 class="orangeTit">Prix à consulter</h3>
+      <h3 class="greyTit">La Perle du Lac 1 à\u00a0Tunis</h3>
+      <div class="adDetailFeature">140m²</div>
+      <div class="adDetailFeature">3 Pièces</div>
+      <div class="adDetailFeature">4 Chambres</div>
+      <div class="adDetailFeature">2 Salles de bain</div>
+    </body></html>
+    """
+    scraper = MubawabScraper(min_delay=0, max_delay=0, robots_guard=_allow_all_guard())
+    listing = scraper.parse_listing(
+        "https://www.mubawab.tn/fr/a/7961881/a-vendre-s3",
+        html,
+        metadata={"type_bien": "appartement", "gouvernorat": "Tunis"},
+    )
+    assert listing is not None
+    assert listing.prix_dt is None
+    assert listing.ville == "La Perle du Lac 1"
+    assert listing.gouvernorat == "Tunis"
+    assert listing.surface_m2 == 140.0
+    assert listing.nb_chambres == 3
+    assert listing.nb_pieces == 4
+    assert listing.nb_salles_bain == 2
+    assert listing.date_publication == "2024-11-26"
+    assert "Le 1er site immobilier" not in listing.description_brute
+    assert "308 176" not in listing.description_brute
+    assert "[tel]" in listing.description_brute
+
+
+def test_tecnocasa_subtype_s1_no_off_by_one():
+    html = """
+    <html><body>
+      <estate-detail :estate='{
+        "id": 67133,
+        "title": "S+1 en vente",
+        "description": "<p>Bel appartement rénové.</p>",
+        "numeric_price": 115000,
+        "numeric_surface": 51,
+        "rooms": "1 pièce",
+        "bathrooms": null,
+        "last_published_at": "2026-10-01",
+        "province": {"title": "Bizerte"},
+        "city": {"title": "Bizerte Nord"},
+        "data": [
+          {"label": "Pièces", "valore": 1},
+          {"label": "Sous-type", "valore": "S+1"}
+        ],
+        "features": {"floor": "2 (étage dernier)", "bedrooms": null}
+      }'></estate-detail>
+    </body></html>
+    """
+    scraper = TecnocasaScraper(min_delay=0, max_delay=0, robots_guard=_allow_all_guard())
+    listing = scraper.parse_listing(
+        "https://www.tecnocasa.tn/vendre/appartement/bizerte/bizerte-nord/67133.html",
+        html,
+    )
+    assert listing is not None
+    assert listing.nb_chambres == 1
+    assert listing.nb_pieces == 2
+    assert listing.prix_dt == 115000.0
+    assert listing.surface_m2 == 51.0
+
+
+def test_menzili_scraper_sitemap_and_json_ld():
+    sitemap_xml = (FIXTURES / "menzili_sitemap.xml").read_text(encoding="utf-8")
+    detail_html = (FIXTURES / "menzili_detail.html").read_text(encoding="utf-8")
+    detail_url = "https://www.menzili.tn/annonces/a-vendre-appartement-s-2-au-bardo-cmy1bvihw007e5gzar45ghh0z"
+    villa_url = "https://www.menzili.tn/annonces/villa-a-vendre-hammamet-cmx4qn49z002282tv92rm0yzm"
+
+    scraper = MenziliScraper(
+        min_delay=0,
+        max_delay=0,
+        robots_guard=_allow_all_guard(),
+        session=_make_session(
+            {
+                MenziliScraper.SITEMAP_URL: sitemap_xml,
+                detail_url: detail_html,
+            }
+        ),
+    )
+
+    discovered = scraper.discover_urls()
+    assert discovered == [
+        ("appartement", detail_url),
+        ("maison_villa", villa_url),
+    ]
+
+    listing = scraper.parse_listing(detail_url, detail_html)
+    assert listing is not None
+    assert listing.id == "menzili_cmy1bvihw007e5gzar45ghh0z"
+    assert listing.source == "menzili"
+    assert listing.type_transaction == "vente"
+    assert listing.type_bien == "appartement"
+    assert listing.gouvernorat == "Tunis"
+    assert listing.ville == "Le Bardo"
+    assert listing.prix_dt == 195000.0
+    assert listing.surface_m2 == 80.0
+    assert listing.nb_chambres == 2
+    assert listing.nb_pieces == 3
+    assert listing.nb_salles_bain == 2
+    assert listing.meuble == 0
+    assert listing.parking == 1
+    assert listing.climatisation == 1
+    assert "55 123 456" not in listing.description_brute
+    assert "test@example.invalid" not in listing.description_brute
+    assert listing.date_scraping is not None

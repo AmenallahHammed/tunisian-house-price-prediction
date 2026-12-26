@@ -133,22 +133,30 @@ class TecnocasaScraper(BaseScraper):
         ]
         ville = (estate.get("city") or {}).get("title") or None
 
-        # Tecnocasa counts total rooms (salon included): "4 pièces" -> nb_pieces=4, nb_chambres=3.
+        # Verified on live tecnocasa.tn pages: `data['Pièces']` and `estate['rooms']`
+        # align with `data['Sous-type']` (e.g. Sous-type="S+1", Pièces=1, rooms="1 pièce").
+        # Always enforce S+N convention: nb_chambres = N, nb_pieces = N + 1.
+        subtype_sn = TextExtractor.parse_sn(str(data.get("Sous-type") or ""))
+        title_sn = TextExtractor.parse_sn(titre)
         pieces_num = self._number(data.get("Pièces") or estate.get("rooms"))
         bedrooms_num = self._number(features.get("bedrooms"))
 
-        nb_pieces: Optional[int] = (
-            int(pieces_num) if pieces_num is not None else extracted["nb_pieces"]
-        )
-        if bedrooms_num is not None:
-            nb_chambres: Optional[int] = int(bedrooms_num)
-        elif pieces_num is not None and int(pieces_num) >= 1:
-            nb_chambres = int(pieces_num) - 1
-        else:
-            nb_chambres = extracted["nb_chambres"]
-
-        if nb_chambres is not None and nb_pieces is None:
+        if subtype_sn is not None:
+            nb_chambres, nb_pieces = subtype_sn
+        elif bedrooms_num is not None:
+            nb_chambres = int(bedrooms_num)
             nb_pieces = nb_chambres + 1
+        elif title_sn is not None:
+            nb_chambres, nb_pieces = title_sn
+        elif extracted["nb_chambres"] is not None:
+            nb_chambres = extracted["nb_chambres"]
+            nb_pieces = nb_chambres + 1
+        elif pieces_num is not None:
+            nb_chambres = int(pieces_num)
+            nb_pieces = nb_chambres + 1
+        else:
+            nb_chambres = None
+            nb_pieces = None
 
         bathrooms_num = self._number(estate.get("bathrooms"))
         nb_salles_bain = (

@@ -56,7 +56,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sources",
         default=None,
-        help="Comma-separated subset of sources: tayara,mubawab,tecnocasa.",
+        help="Comma-separated subset of sources: tayara,mubawab,tecnocasa,menzili.",
     )
 
     # Prediction flags (--mode predict)

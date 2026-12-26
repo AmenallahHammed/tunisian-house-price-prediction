@@ -15,6 +15,7 @@ from house_price_prediction.data.legacy_adapter import LegacyCsvAdapter
 from house_price_prediction.data.listing import Listing
 from house_price_prediction.models.model_trainer import ModelTrainer
 from house_price_prediction.scraping.data_collector import DataCollector
+from house_price_prediction.scraping.menzili_scraper import MenziliScraper
 from house_price_prediction.scraping.mubawab_scraper import MubawabScraper
 from house_price_prediction.scraping.tayara_scraper import TayaraScraper
 from house_price_prediction.scraping.tecnocasa_scraper import TecnocasaScraper
@@ -22,7 +23,7 @@ from house_price_prediction.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_DEFAULT_SOURCES = ("tayara", "mubawab", "tecnocasa")
+_DEFAULT_SOURCES = ("tayara", "mubawab", "tecnocasa", "menzili")
 
 
 class Pipeline:
@@ -69,7 +70,7 @@ class Pipeline:
             elif name == "mubawab":
                 scrapers.append(
                     MubawabScraper(
-                        governorates=governorates,
+                        gouvernorats_slugs=governorates,
                         min_delay=min_delay,
                         max_delay=max_delay,
                         timeout=timeout,
@@ -79,6 +80,15 @@ class Pipeline:
             elif name == "tecnocasa":
                 scrapers.append(
                     TecnocasaScraper(
+                        min_delay=min_delay,
+                        max_delay=max_delay,
+                        timeout=timeout,
+                        respect_robots=respect_robots,
+                    )
+                )
+            elif name == "menzili":
+                scrapers.append(
+                    MenziliScraper(
                         min_delay=min_delay,
                         max_delay=max_delay,
                         timeout=timeout,

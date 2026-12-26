@@ -196,12 +196,21 @@ class TayaraScraper(BaseScraper):
             surface = TextExtractor.parse_surface(extracted["masked_text"])
 
         chambres_num = self._to_number(params.get("Chambres"))
-        nb_chambres = extracted["nb_chambres"]
-        nb_pieces = extracted["nb_pieces"]
-        if chambres_num is not None:
+        title_sn = TextExtractor.parse_sn(titre)
+        if title_sn is not None:
+            # Sellers occasionally mis-select total rooms in Tayara's dropdown
+            # even when the title unambiguously says "S+1", "S+2", etc.
+            nb_chambres, nb_pieces = title_sn
+        elif chambres_num is not None:
             nb_chambres = int(chambres_num)
-            if nb_pieces is None:
-                nb_pieces = nb_chambres + 1
+            nb_pieces = nb_chambres + 1
+        else:
+            nb_chambres = extracted["nb_chambres"]
+            nb_pieces = (
+                nb_chambres + 1
+                if nb_chambres is not None
+                else extracted["nb_pieces"]
+            )
 
         bains_num = self._to_number(params.get("Salles de bains"))
         nb_salles_bain = (

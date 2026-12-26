@@ -167,6 +167,23 @@ class MubawabScraper(BaseScraper):
             "gouvernorat": cached.get("gouvernorat"),
         }
 
+    @staticmethod
+    def _extract_json_ld(soup: BeautifulSoup) -> dict[str, Any]:
+        """Extract RealEstateListing JSON-LD if present on the detail page."""
+        import json
+
+        for script in soup.find_all("script", type="application/ld+json"):
+            raw = script.string or script.get_text()
+            if not raw:
+                continue
+            try:
+                data = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get("@type") == "RealEstateListing":
+                return data
+        return {}
+
     def parse_listing(
         self,
         url: str,
@@ -174,17 +191,42 @@ class MubawabScraper(BaseScraper):
         metadata: Optional[dict[str, Any]] = None,
     ) -> Optional[Listing]:
         soup = BeautifulSoup(html, "html.parser")
-        title_tag = soup.find("h1")
-        titre = title_tag.get_text(strip=True) if title_tag else ""
+        json_ld = self._extract_json_ld(soup)
 
-        feature_tags = soup.find_all(self._is_feature_tag)
-        features_text = " | ".join(
-            tag.get_text(" ", strip=True) for tag in feature_tags
+        title_tag = soup.find("h1")
+        titre = (
+            title_tag.get_text(" ", strip=True)
+            if title_tag
+            else str(json_ld.get("name") or "")
         )
+
+        # Prefer structured detail blocks over full-page text to avoid nav/footer noise.
+        detail_nodes = soup.select(".adDetailFeature, .adMainFeature")
+        if detail_nodes:
+            features_text = " | ".join(
+                tag.get_text(" ", strip=True) for tag in detail_nodes
+            )
+        else:
+            feature_tags = soup.find_all(self._is_feature_tag)
+            features_text = " | ".join(
+                tag.get_text(" ", strip=True) for tag in feature_tags
+            )
+
+        ld_desc = str(json_ld.get("description") or "").strip()
+        if ld_desc:
+            description = ld_desc
+        else:
+            block_p = soup.select_one(".blockProp p")
+            description = (
+                block_p.get_text(" ", strip=True)
+                if block_p
+                else soup.get_text(separator=" ", strip=True)
+            )
+
         full_text = soup.get_text(separator=" ", strip=True)
 
         feat_extracted = self._extract_text_features(features_text)
-        full_extracted = self._extract_text_features(full_text)
+        desc_extracted = self._extract_text_features(f"{titre}\n{description}")
 
         meta = metadata or {}
         cached = self._meta_cache.get(url) or {}
@@ -192,38 +234,69 @@ class MubawabScraper(BaseScraper):
         gouvernorat = (
             meta.get("gouvernorat")
             or cached.get("gouvernorat")
-            or full_extracted["gouvernorat"]
+            or desc_extracted["gouvernorat"]
         )
 
-        header = self.HEADER_RE.search(full_text)
-        if header:
-            ville: Optional[str] = header.group(1).strip()
-            prix_dt: Optional[float] = float(
-                re.sub(r"[\s\u202f\xa0.]", "", header.group(2))
-            )
-        else:
-            ville = None
-            prix_dt = None
+        # Exact DOM selectors on Mubawab detail pages:
+        #   .orangeTit -> "325 000 TND" or "Prix à consulter"
+        #   .greyTit   -> "El Aouina à Tunis"
+        prix_dt: Optional[float] = None
+        ville: Optional[str] = None
+
+        price_el = soup.select_one(".orangeTit")
+        if price_el:
+            price_text = price_el.get_text(" ", strip=True)
+            if "consulter" not in price_text.lower() and "demande" not in price_text.lower():
+                prix_dt = TextExtractor.parse_price(price_text)
+
+        loc_el = soup.select_one(".greyTit")
+        if loc_el:
+            loc_text = loc_el.get_text(" ", strip=True).replace("\xa0", " ")
+            if " à " in loc_text:
+                ville_part, gouv_part = loc_text.split(" à ", 1)
+                ville = ville_part.strip() or None
+                if not meta.get("gouvernorat") and not cached.get("gouvernorat"):
+                    gouvernorat = gouv_part.strip() or gouvernorat
+            elif loc_text:
+                ville = loc_text.strip()
+
+        # Fallback regex for older layouts / minimal fixtures (avoids photo-count bug).
+        if prix_dt is None and price_el is None:
+            header = self.HEADER_RE.search(full_text)
+            if header:
+                if ville is None:
+                    ville = header.group(1).strip()
+                prix_dt = float(re.sub(r"[\s\u202f\xa0.]", "", header.group(2)))
+        elif ville is None:
+            header = self.HEADER_RE.search(full_text)
+            if header:
+                ville = header.group(1).strip()
 
         surface = TextExtractor.parse_surface(
             feat_extracted["masked_text"]
-        ) or TextExtractor.parse_surface(full_extracted["masked_text"])
+        ) or TextExtractor.parse_surface(desc_extracted["masked_text"])
 
-        nb_chambres = feat_extracted["nb_chambres"]
-        if nb_chambres is None:
-            nb_chambres = full_extracted["nb_chambres"]
-
-        nb_pieces = feat_extracted["nb_pieces"]
-        if nb_pieces is None:
-            nb_pieces = full_extracted["nb_pieces"]
-        if nb_chambres is not None and nb_pieces is None:
-            nb_pieces = nb_chambres + 1
+        # Prefer explicit S+N in title/description when present.
+        sn = TextExtractor.parse_sn(titre) or TextExtractor.parse_sn(description)
+        if sn is not None:
+            nb_chambres, nb_pieces = sn
+        else:
+            nb_chambres = (
+                feat_extracted["nb_chambres"]
+                if feat_extracted["nb_chambres"] is not None
+                else desc_extracted["nb_chambres"]
+            )
+            nb_pieces = (
+                nb_chambres + 1
+                if nb_chambres is not None
+                else (feat_extracted["nb_pieces"] or desc_extracted["nb_pieces"])
+            )
 
         nb_salles_bain = feat_extracted["nb_salles_bain"]
         if nb_salles_bain is None:
-            nb_salles_bain = full_extracted["nb_salles_bain"]
+            nb_salles_bain = desc_extracted["nb_salles_bain"]
 
-        etage = feat_extracted["etage"] or full_extracted["etage"]
+        etage = feat_extracted["etage"] or desc_extracted["etage"]
 
         amenities: dict[str, Optional[int]] = {}
         for key in (
@@ -236,7 +309,7 @@ class MubawabScraper(BaseScraper):
         ):
             val = feat_extracted["amenities"].get(key)
             if val is None:
-                val = full_extracted["amenities"].get(key)
+                val = desc_extracted["amenities"].get(key)
             amenities[key] = val
 
         match = self.ITEM_ID_RE.search(url)
@@ -263,5 +336,6 @@ class MubawabScraper(BaseScraper):
             climatisation=amenities["climatisation"],
             chauffage_central=amenities["chauffage_central"],
             meuble=amenities["meuble"],
-            description_brute=TextExtractor.mask_pii(full_text)[:3000],
+            description_brute=TextExtractor.mask_pii(description)[:3000],
+            date_publication=str(json_ld.get("datePosted") or "") or None,
         )

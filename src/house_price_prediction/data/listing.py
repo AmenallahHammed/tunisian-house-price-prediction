@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import math
 from typing import Any, Optional
 
@@ -205,7 +206,10 @@ class Listing:
         self.chauffage_central = _to_optional_flag(chauffage_central)
         self.meuble = _to_optional_flag(meuble)
         self.description_brute = _to_optional_str(description_brute)
-        self.date_scraping = _to_optional_str(date_scraping)
+        self.date_scraping = (
+            _to_optional_str(date_scraping)
+            or datetime.now().isoformat(timespec="seconds")
+        )
         self.date_publication = _to_optional_str(date_publication)
         self.data_origin = _to_optional_str(data_origin) or "live"
 
