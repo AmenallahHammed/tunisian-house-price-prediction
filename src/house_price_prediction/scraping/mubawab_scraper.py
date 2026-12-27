@@ -147,9 +147,17 @@ class MubawabScraper(BaseScraper):
     def discover_urls(
         self, max_urls: Optional[int] = None
     ) -> list[tuple[str, str]]:
+        from house_price_prediction.data.exceptions import ScrapingBlockedError
+
         discovered: list[tuple[str, str]] = []
         for type_bien, gouv_name, url in self.listing_urls():
-            page_html = self.fetch(url)
+            try:
+                page_html = self.fetch(url)
+            except ScrapingBlockedError:
+                raise
+            except Exception as exc:
+                self.logger.warning("[%s] Skipping listing page %s: %s", self.source_name, url, exc)
+                continue
             for item_url in self.parse_listing_page(page_html):
                 self._meta_cache[item_url] = {
                     "type_bien": type_bien,

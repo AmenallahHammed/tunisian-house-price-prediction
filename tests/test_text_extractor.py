@@ -95,3 +95,8 @@ def test_pii_masking_and_price_safety() -> None:
     clean = "Prix 12 345 678 DT, surface 180 m²"
     assert TextExtractor.has_pii(clean) is False
     assert TextExtractor.mask_pii(clean) == clean
+
+    assert TextExtractor.mask_pii("Construction 2024-2025") == "Construction 2024-2025"
+    assert TextExtractor.mask_pii("WhatsApp: +216 55 123 45\n6") == "WhatsApp: [tel]"
+    assert TextExtractor.mask_pii("Tel: 21655 123 456") == "Tel: [tel]"
+    assert TextExtractor.mask_pii("Tel: 55123456") == "Tel: [tel]"

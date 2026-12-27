@@ -430,6 +430,11 @@ class DataProcessor:
                 scraped_is_land = built.isna() & land.notna() & (scraped == land)
                 out.loc[use_built.index[use_built], "surface_m2"] = built[use_built]
                 out.loc[scraped_is_land.index[scraped_is_land], "surface_m2"] = np.nan
+                # Keep audit prix_m2 consistent after house surface updates.
+                if "prix_dt" in out.columns:
+                    p = pd.to_numeric(out["prix_dt"], errors="coerce")
+                    s = pd.to_numeric(out["surface_m2"], errors="coerce")
+                    out["prix_m2"] = np.where(p.notna() & s.notna() & (s > 0), p / s, np.nan)
                 self._note(
                     f"Surface (houses): land found {int(land.notna().sum())}/{int(is_house.sum())}, "
                     f"built used {int(use_built.sum())}, land-only invalidated {int(scraped_is_land.sum())}"
@@ -462,7 +467,7 @@ class DataProcessor:
         return out
 
     def assign_groupe_bien(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Group listings sharing (source, gouv, ville, type_bien, round(surface,-1)) or identical titre."""
+        """Group true reposts/same-unit duplicates without chaining generic titles."""
         out = df.copy()
         n = len(out)
         if n == 0:
@@ -482,38 +487,45 @@ class DataProcessor:
             if ra != rb:
                 parent[rb] = ra
 
-        # Pass 1: (source, gouvernorat, ville, type_bien, round(surface_m2, -1))
-        if all(c in out.columns for c in ("source", "gouvernorat", "ville", "type_bien", "surface_m2")):
-            surf_bin = pd.to_numeric(out["surface_m2"], errors="coerce").round(-1)
-            seen_key: dict[tuple, int] = {}
+        # Pass 1: exact same property (type_bien, gouvernorat, ville, round(surface), round(prix))
+        if all(c in out.columns for c in ("type_bien", "gouvernorat", "ville", "surface_m2", "prix_dt")):
+            surf_r = pd.to_numeric(out["surface_m2"], errors="coerce").round()
+            prix_r = pd.to_numeric(out["prix_dt"], errors="coerce").round()
+            seen_exact: dict[tuple, int] = {}
             for pos in range(n):
-                s = out["source"].iat[pos]
+                t = out["type_bien"].iat[pos]
                 g = out["gouvernorat"].iat[pos]
                 v = out["ville"].iat[pos]
-                t = out["type_bien"].iat[pos]
-                sb = surf_bin.iat[pos]
-                if pd.isna(s) or pd.isna(g) or pd.isna(v) or pd.isna(t) or pd.isna(sb):
+                sr = surf_r.iat[pos]
+                pr = prix_r.iat[pos]
+                if pd.isna(t) or pd.isna(g) or pd.isna(v) or pd.isna(sr) or pd.isna(pr):
                     continue
-                key = (str(s).lower(), str(g).lower(), str(v).lower(), str(t).lower(), int(sb))
-                if key in seen_key:
-                    union(seen_key[key], pos)
+                key = (str(t).lower(), str(g).lower(), str(v).lower(), int(sr), int(pr))
+                if key in seen_exact:
+                    union(seen_exact[key], pos)
                 else:
-                    seen_key[key] = pos
+                    seen_exact[key] = pos
 
-        # Pass 2: identical normalized non-empty titre
-        if "titre" in out.columns:
-            seen_titre: dict[str, int] = {}
+        # Pass 2: identical distinctive titre (>= 20 chars) inside same (gouv, ville, type_bien, 10m² bin)
+        if all(c in out.columns for c in ("titre", "gouvernorat", "ville", "type_bien", "surface_m2")):
+            surf_bin = pd.to_numeric(out["surface_m2"], errors="coerce").round(-1)
+            seen_titre: dict[tuple, int] = {}
             for pos in range(n):
                 raw_t = out["titre"].iat[pos]
-                if pd.isna(raw_t):
+                g = out["gouvernorat"].iat[pos]
+                v = out["ville"].iat[pos]
+                tb = out["type_bien"].iat[pos]
+                sb = surf_bin.iat[pos]
+                if pd.isna(raw_t) or pd.isna(g) or pd.isna(v) or pd.isna(tb) or pd.isna(sb):
                     continue
                 norm_t = re.sub(r"\s+", " ", str(raw_t).strip().lower())
-                if len(norm_t) < 5:
+                if len(norm_t) < 20:
                     continue
-                if norm_t in seen_titre:
-                    union(seen_titre[norm_t], pos)
+                key = (str(g).lower(), str(v).lower(), str(tb).lower(), int(sb), norm_t)
+                if key in seen_titre:
+                    union(seen_titre[key], pos)
                 else:
-                    seen_titre[norm_t] = pos
+                    seen_titre[key] = pos
 
         groups: dict[int, list[int]] = {}
         for pos in range(n):

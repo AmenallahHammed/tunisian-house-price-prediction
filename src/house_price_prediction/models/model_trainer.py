@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 from typing import Any, Optional
 
 import joblib
@@ -13,11 +14,16 @@ from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit, train_test_split
 from sklearn.pipeline import Pipeline
 
 from house_price_prediction.features.feature_engineer import FeatureEngineer
 from house_price_prediction.utils.logger import get_logger
+
+try:
+    import xgboost as xgb
+except ImportError:  # pragma: no cover - optional GPU dependency
+    xgb = None
 
 logger = get_logger(__name__)
 
@@ -159,31 +165,85 @@ class ModelTrainer:
             check_inverse=False,
         )
 
-    def _build_models(self) -> dict[str, Any]:
-        return {
-            "linear_regression": self._build_estimator(LinearRegression(), model_kind="linear"),
-            "random_forest": self._build_estimator(
-                RandomForestRegressor(
-                    n_estimators=200,
-                    min_samples_leaf=3,
-                    random_state=self.random_state,
-                    n_jobs=-1,
-                ),
-                model_kind="tree",
+    def _detect_xgb_device(self) -> str:
+        """Return 'cuda' when XGBoost can train on NVIDIA GPU, else 'cpu'."""
+        if xgb is None:
+            return "cpu"
+        try:
+            probe_x = np.zeros((4, 2), dtype=np.float32)
+            probe_y = np.zeros(4, dtype=np.float32)
+            model = xgb.XGBRegressor(tree_method="hist", device="cuda", n_estimators=1)
+            model.fit(probe_x, probe_y)
+            return "cuda"
+        except Exception as exc:
+            logger.warning("XGBoost CUDA unavailable (%s); falling back to cpu.", exc)
+            return "cpu"
+
+    def _build_models(self) -> dict[str, tuple[Any, str]]:
+        models: dict[str, tuple[Any, str]] = {
+            "linear_regression": (
+                self._build_estimator(LinearRegression(), model_kind="linear"),
+                "cpu",
             ),
-            "hist_gradient_boosting": self._build_estimator(
-                HistGradientBoostingRegressor(
-                    max_depth=8,
-                    learning_rate=0.06,
-                    max_iter=250,
-                    random_state=self.random_state,
+            "random_forest": (
+                self._build_estimator(
+                    RandomForestRegressor(
+                        n_estimators=200,
+                        min_samples_leaf=3,
+                        random_state=self.random_state,
+                        n_jobs=-1,
+                    ),
+                    model_kind="tree",
                 ),
-                model_kind="tree",
+                "cpu",
+            ),
+            "hist_gradient_boosting": (
+                self._build_estimator(
+                    HistGradientBoostingRegressor(
+                        max_depth=8,
+                        learning_rate=0.06,
+                        max_iter=250,
+                        random_state=self.random_state,
+                    ),
+                    model_kind="tree",
+                ),
+                "cpu",
             ),
         }
+        if xgb is not None:
+            device = self._detect_xgb_device()
+            models["xgboost_gpu" if device == "cuda" else "xgboost_cpu"] = (
+                self._build_estimator(
+                    xgb.XGBRegressor(
+                        n_estimators=600,
+                        max_depth=7,
+                        learning_rate=0.04,
+                        subsample=0.8,
+                        colsample_bytree=0.8,
+                        min_child_weight=5,
+                        reg_lambda=2.0,
+                        tree_method="hist",
+                        device=device,
+                        random_state=self.random_state,
+                        verbosity=0,
+                    ),
+                    model_kind="tree",
+                ),
+                device,
+            )
+        return models
 
     def _stratified_split(self, df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, str]:
         idx = np.arange(len(df))
+        if "groupe_bien" in df.columns:
+            groups = df["groupe_bien"].fillna(df["id"] if "id" in df.columns else df.index.astype(str)).astype(str)
+            if groups.nunique() >= 5:
+                gss = GroupShuffleSplit(
+                    n_splits=1, test_size=self.test_size, random_state=self.random_state
+                )
+                tr, te = next(gss.split(idx, groups=groups))
+                return tr, te, "group_shuffle(groupe_bien)"
+
         n_test = (
             int(np.ceil(len(df) * self.test_size))
             if isinstance(self.test_size, float)
@@ -247,20 +307,27 @@ class ModelTrainer:
         predictions["baseline_median_prix_m2"] = base_pred
 
         fitted_models: dict[str, Any] = {}
-        for name, estimator in self._build_models().items():
+        for name, (estimator, device) in self._build_models().items():
+            t_start = time.perf_counter()
             estimator.fit(X_train, y_train)
+            fit_time = time.perf_counter() - t_start
             pred = np.maximum(np.asarray(estimator.predict(X_test), dtype=float), _MIN_PRICE_DT)
             fitted_models[name] = estimator
             predictions[name] = pred
-            metrics_table[name] = self.compute_metrics(y_test, pred)
+            m = self.compute_metrics(y_test, pred)
+            m["device"] = device
+            m["fit_time_sec"] = round(fit_time, 3)
+            metrics_table[name] = m
             logger.info(
-                "Model %-24s | MAE=%.0f DT | RMSE=%.0f DT | R2=%.3f | MedErr=%.1f%% | ±20%%=%.1f%%",
+                "Model %-24s [%s] | MAE=%.0f DT | RMSE=%.0f DT | R2=%.3f | MedErr=%.1f%% | ±20%%=%.1f%% | fit=%.2fs",
                 name,
-                metrics_table[name]["mae"],
-                metrics_table[name]["rmse"],
-                metrics_table[name]["r2"],
-                metrics_table[name]["median_pct_error"],
-                metrics_table[name]["within_20_pct"],
+                device,
+                m["mae"],
+                m["rmse"],
+                m["r2"],
+                m["median_pct_error"],
+                m["within_20_pct"],
+                fit_time,
             )
 
         best_model_name = min(

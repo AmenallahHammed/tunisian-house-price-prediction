@@ -237,4 +237,7 @@ def test_pipeline_composition_prepare_and_train(tmp_path: Path) -> None:
         "linear_regression",
         "random_forest",
         "hist_gradient_boosting",
+        "xgboost_gpu",
+        "xgboost_cpu",
     }
+    assert results["split_info"]["stratify"] == "group_shuffle(groupe_bien)"

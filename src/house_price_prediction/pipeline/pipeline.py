@@ -122,10 +122,23 @@ class Pipeline:
         dataset = collector.collect_all(max_items_per_source=limit, seen_ids=seen_ids)
 
         if len(dataset) > 0:
-            self._storage.save_dataset_csv(dataset, scraped_path, include_origin=False)
-            logger.info("Saved %d scraped listings to %s", len(dataset), scraped_path)
+            if scraped_path.exists():
+                existing = Dataset.from_csv(scraped_path, data_origin="live")
+                merged = (existing + dataset).deduplicate()
+            else:
+                merged = dataset.deduplicate()
+            self._storage.save_dataset_csv(merged, scraped_path, include_origin=False)
+            logger.info(
+                "Saved %d new scraped listings (%d total) to %s",
+                len(dataset),
+                len(merged),
+                scraped_path,
+            )
+            return merged
         else:
             logger.warning("Scraping returned 0 new listings.")
+            if scraped_path.exists():
+                return Dataset.from_csv(scraped_path, data_origin="live")
         return dataset
 
     def run_prepare_data(
@@ -141,8 +154,15 @@ class Pipeline:
         chebil_ilef_dir = legacy_cfg.get("chebil_ilef_dir", "data/raw/chebil_ilef")
 
         combined = self._adapter.load_all(yahyahouimdi_dir, chebil_ilef_dir)
+        if scraped_dataset is None:
+            interim_dir = Path(data_cfg.get("interim_dir", "data/interim"))
+            scraped_path = interim_dir / "scraped_listings.csv"
+            if scraped_path.exists():
+                scraped_dataset = Dataset.from_csv(scraped_path, data_origin="live")
+                logger.info("Loaded %d live scraped listings from %s", len(scraped_dataset), scraped_path)
         if scraped_dataset is not None and len(scraped_dataset) > 0:
-            combined = combined + scraped_dataset
+            # Put fresh live rows FIRST so deduplicate() prefers them over legacy copies.
+            combined = scraped_dataset + combined
         combined = combined.deduplicate()
 
         clean_df = self._cleaner.clean(combined)

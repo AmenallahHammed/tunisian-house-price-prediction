@@ -17,9 +17,12 @@ class TextExtractor:
 
     PHONE_RE = re.compile(
         r"(?<!\d)"
-        r"(?:(?:\(\s*(?:\+|00)?216\s*\)|(?:\+|00)216|216)[\s.\-]*)?"
-        r"[234579]\d"
-        r"(?:[\s.\-]\d{3}[\s.\-]\d{3}|[\s.\-]\d{2}[\s.\-]\d{2}[\s.\-]\d{2}|\d{6})"
+        r"(?!20[12]\d-\d{2}-\d{2}(?!\d))"
+        r"(?!20[12]\d\s*[\-–]\s*20[12]\d(?!\d))"
+        r"(?:"
+        r"(?:\(\s*(?:\+|00)?\s*216\s*\)|(?:\+|00)\s*216|216)[\s.\-]*[2-9](?:[\s.\-]*\d){7}"
+        r"|[234579]\d(?:[\s.\-]*\d){6}"
+        r")"
         r"(?!\d)"
         r"(?!\s*(?:DT|TND|dinar[s]?|mill(?:imes?)?|m²|m2)\b)",
         re.IGNORECASE,
@@ -132,7 +135,10 @@ class TextExtractor:
         "vue_mer": r"\bvue\s+(?:sur\s+(?:la\s+)?)?mer\b|\bpieds?\s+dans\s+l['’]eau\b",
         "terrasse": r"\bterrasses?\b",
         "cuisine_equipee": r"\bcuisine\s+[eé]quip[eé]e\b",
-        "a_renover": r"\b(?:[aà]\s+r[eé]nover|travaux\s+[aà]\s+pr[eé]voir|[aà]\s+refaire)\b",
+        "a_renover": (
+            r"\b(?:[aà]\s+r[eé]nover|travaux\s+[aà]\s+pr[eé]voir|[aà]\s+refaire|"
+            r"non\s+achev[eé]e?|inachev[eé]e?|gros\s+[œo]uvres?)\b|غير\s+مكتمل[ة]?"
+        ),
     }
 
     _GOV_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = ()
