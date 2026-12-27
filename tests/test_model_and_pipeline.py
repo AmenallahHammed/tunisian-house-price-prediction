@@ -22,7 +22,7 @@ from house_price_prediction.pipeline.pipeline import Pipeline
 def _make_synthetic_df(n_rows: int = 80, seed: int = 42) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     types = np.array(["appartement", "villa"])
-    origins = np.array(["yahyahouimdi", "chebil_ilef"])
+    origins = np.array(["old", "new"])
     locations = [
         ("Grand Tunis", "Tunis", "La Marsa", 3400.0),
         ("Grand Tunis", "Ariana", "Ennasr", 2800.0),
@@ -39,7 +39,7 @@ def _make_synthetic_df(n_rows: int = 80, seed: int = 42) -> pd.DataFrame:
         chambres = int(rng.integers(1, 5) if type_bien == "appartement" else rng.integers(3, 7))
         salles_bain = int(max(1, min(chambres, rng.integers(1, 4))))
         etage = float(rng.integers(0, 6)) if type_bien == "appartement" else np.nan
-        drift = 1.0 if origin == "yahyahouimdi" else 0.85
+        drift = 1.0 if origin == "new" else 0.85
         noise = float(rng.normal(1.0, 0.08))
         prix = max(50000.0, round(surface * base_rate * drift * noise, -2))
 
@@ -119,7 +119,7 @@ def test_model_trainer_compare_save_and_predict(tmp_path: Path) -> None:
     }
     assert expected_models.issubset(results["metrics"].keys())
     assert results["split_info"]["stratify"] == "type_bien+data_origin"
-    assert set(results["origin_breakdown"].keys()) == {"yahyahouimdi", "chebil_ilef"}
+    assert set(results["origin_breakdown"].keys()) == {"old", "new"}
 
     for metrics in results["metrics"].values():
         for key in ("mae", "rmse", "r2", "median_pct_error", "within_20_pct"):
@@ -191,10 +191,10 @@ def test_pipeline_composition_prepare_and_train(tmp_path: Path) -> None:
 
     config = {
         "data": {
-            "interim_dir": str(tmp_path / "interim"),
-            "legacy_sources": {
-                "yahyahouimdi_dir": str(tmp_path / "raw" / "y"),
-                "chebil_ilef_dir": str(tmp_path / "raw" / "c"),
+            "new_data_path": str(tmp_path / "raw" / "new" / "scraped.csv"),
+            "old_sources": {
+                "national_dir": str(tmp_path / "raw" / "old" / "national"),
+                "grand_tunis_dir": str(tmp_path / "raw" / "old" / "grand_tunis"),
             },
             "outputs": {
                 "merged_23col": str(tmp_path / "processed" / "merged_23col.csv"),

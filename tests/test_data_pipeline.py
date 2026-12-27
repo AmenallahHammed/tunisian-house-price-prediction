@@ -1,4 +1,4 @@
-"""Offline unit tests for legacy adapter, data cleaner, and data processor."""
+"""Offline unit tests for old data adapter, data cleaner, and data processor."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ import pytest
 
 from house_price_prediction.data.data_cleaner import DataCleaner
 from house_price_prediction.data.data_processor import DataProcessor
-from house_price_prediction.data.legacy_adapter import LegacyCsvAdapter
+from house_price_prediction.data.old_data_adapter import OldDataAdapter
 
 
-def test_legacy_adapter_yahyahouimdi_sn_conversion(tmp_path: Path) -> None:
+def test_old_data_adapter_national_sn_conversion(tmp_path: Path) -> None:
     df = pd.DataFrame(
         [
             {
@@ -42,19 +42,19 @@ def test_legacy_adapter_yahyahouimdi_sn_conversion(tmp_path: Path) -> None:
             }
         ]
     )
-    df.to_csv(tmp_path / "annonces_tayara.csv", index=False)
+    df.to_csv(tmp_path / "tayara.csv", index=False)
 
-    ds = LegacyCsvAdapter().load_yahyahouimdi(tmp_path)
+    ds = OldDataAdapter().load_old_national(tmp_path)
     assert len(ds) == 1
     out = ds.to_dataframe(include_origin=True)
     assert out.loc[0, "nb_chambres"] == 2
     assert out.loc[0, "nb_pieces"] == 3
-    assert out.loc[0, "data_origin"] == "yahyahouimdi"
+    assert out.loc[0, "data_origin"] == "old"
     assert "22123456" not in str(out.loc[0, "description_brute"])
     assert "test@example.com" not in str(out.loc[0, "description_brute"])
 
 
-def test_legacy_adapter_chebil_ilef_pii_and_delegation(tmp_path: Path) -> None:
+def test_old_data_adapter_grand_tunis_pii_and_delegation(tmp_path: Path) -> None:
     mubawab = pd.DataFrame(
         [
             {
@@ -73,21 +73,21 @@ def test_legacy_adapter_chebil_ilef_pii_and_delegation(tmp_path: Path) -> None:
             }
         ]
     )
-    mubawab.to_csv(tmp_path / "apartments_db.mubawab.csv", index=False)
+    mubawab.to_csv(tmp_path / "mubawab.csv", index=False)
 
-    ds = LegacyCsvAdapter().load_chebil_ilef(tmp_path)
+    ds = OldDataAdapter().load_old_grand_tunis(tmp_path)
     assert len(ds) == 1
     row = ds[0].to_dict(include_origin=True)
-    assert row["id"].startswith("mubawab_legacy_")
+    assert row["id"].startswith("mubawab_old_")
     assert row["ville"] == "Les Jardins de Carthage"
     assert row["nb_chambres"] == 2
     assert row["nb_pieces"] == 3
-    assert row["data_origin"] == "chebil_ilef"
+    assert row["data_origin"] == "old"
     assert "98 765 432" not in row["description_brute"]
     assert "agence@immo.tn" not in row["description_brute"]
 
 
-def test_legacy_adapter_sanitize_raw_csv(tmp_path: Path) -> None:
+def test_old_data_adapter_sanitize_raw_csv(tmp_path: Path) -> None:
     src = tmp_path / "raw.csv"
     dst = tmp_path / "clean.csv"
     pd.DataFrame(
@@ -97,7 +97,7 @@ def test_legacy_adapter_sanitize_raw_csv(tmp_path: Path) -> None:
         ]
     ).to_csv(src, index=False)
 
-    count = LegacyCsvAdapter.sanitize_raw_csv(src, dst, ["desc"])
+    count = OldDataAdapter.sanitize_raw_csv(src, dst, ["desc"])
     assert count == 1
     sanitized = pd.read_csv(dst)
     assert "55123456" not in sanitized.loc[0, "desc"]
@@ -110,7 +110,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
             {
                 "id": "r1",
                 "source": "tayara",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "url": "https://example.com/1",
                 "type_transaction": "location",
                 "type_bien": "appartement",
@@ -129,7 +129,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
             {
                 "id": "r2",
                 "source": "tayara",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "url": "https://example.com/2",
                 "type_transaction": "vente",
                 "type_bien": "immeuble",
@@ -148,7 +148,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
             {
                 "id": "r3",
                 "source": "tayara",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "url": "https://example.com/3",
                 "type_transaction": "vente",
                 "type_bien": "terrain",
@@ -167,7 +167,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
             {
                 "id": "r4",
                 "source": "mubawab",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "url": "https://example.com/4",
                 "type_transaction": "vente",
                 "type_bien": "appartement",
@@ -184,9 +184,9 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
                 "date_publication": "2026-10-01",
             },
             {
-                "id": "r5_legacy",
+                "id": "r5_old",
                 "source": "mubawab",
-                "data_origin": "chebil_ilef",
+                "data_origin": "old",
                 "url": None,
                 "type_transaction": "vente",
                 "type_bien": "appartement",
@@ -205,7 +205,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
             {
                 "id": "r5_rich",
                 "source": "tayara",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "url": "https://example.com/5",
                 "type_transaction": "vente",
                 "type_bien": "appartement",
@@ -227,7 +227,7 @@ def test_data_cleaner_filters_placeholders_pii_and_dedup() -> None:
     cleaner = DataCleaner()
     cleaned = cleaner.clean_dataframe(df)
 
-    # location, immeuble, terrain dropped; duplicate r5_legacy dropped in favor of r5_rich
+    # location, immeuble, terrain dropped; duplicate r5_old dropped in favor of r5_rich
     assert set(cleaned["id"]) == {"r4", "r5_rich"}
     assert pd.isna(cleaned.loc[cleaned["id"] == "r4", "prix_dt"].iloc[0])
     desc_r5 = cleaned.loc[cleaned["id"] == "r5_rich", "description_brute"].iloc[0]
@@ -242,7 +242,7 @@ def test_data_processor_locations_floors_and_sn() -> None:
             {
                 "id": "p1",
                 "source": "tayara",
-                "data_origin": "yahyahouimdi",
+                "data_origin": "old",
                 "type_bien": "appartement",
                 "titre": "Bel appartement S+1 neuf haut standing",
                 "gouvernorat": "tunis",
@@ -263,7 +263,7 @@ def test_data_processor_locations_floors_and_sn() -> None:
             {
                 "id": "p2",
                 "source": "mubawab",
-                "data_origin": "chebil_ilef",
+                "data_origin": "old",
                 "type_bien": "appartement",
                 "titre": "",
                 "gouvernorat": "Gabes",
@@ -284,7 +284,7 @@ def test_data_processor_locations_floors_and_sn() -> None:
             {
                 "id": "p3",
                 "source": "menzili",
-                "data_origin": "chebil_ilef",
+                "data_origin": "old",
                 "type_bien": "appartement",
                 "titre": "",
                 "gouvernorat": "La Manouba",

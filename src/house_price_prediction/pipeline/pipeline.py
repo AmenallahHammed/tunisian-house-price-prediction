@@ -11,7 +11,7 @@ from house_price_prediction.data.data_cleaner import DataCleaner
 from house_price_prediction.data.data_processor import DataProcessor
 from house_price_prediction.data.data_storage import DataStorage
 from house_price_prediction.data.dataset import Dataset
-from house_price_prediction.data.legacy_adapter import LegacyCsvAdapter
+from house_price_prediction.data.old_data_adapter import OldDataAdapter
 from house_price_prediction.data.listing import Listing
 from house_price_prediction.models.model_trainer import ModelTrainer
 from house_price_prediction.scraping.data_collector import DataCollector
@@ -35,7 +35,7 @@ class Pipeline:
         model_cfg = config.get("model", {})
 
         self._storage = DataStorage()
-        self._adapter = LegacyCsvAdapter()
+        self._adapter = OldDataAdapter()
         self._cleaner = DataCleaner(bounds=cleaning_cfg.get("bounds"))
         self._processor = DataProcessor(
             min_gouv_count=int(cleaning_cfg.get("min_gouv_count", 10)),
@@ -104,7 +104,7 @@ class Pipeline:
         max_items: Optional[int] = None,
         sources: Optional[list[str]] = None,
     ) -> Dataset:
-        """Collect fresh listings from selected portals and persist to interim CSV."""
+        """Collect fresh listings from selected portals and persist to the new-data CSV."""
         scraping_cfg = self.config.get("scraping", {})
         data_cfg = self.config.get("data", {})
         limit = (
@@ -113,32 +113,31 @@ class Pipeline:
             else int(scraping_cfg.get("max_items_per_source", 20))
         )
 
-        interim_dir = Path(data_cfg.get("interim_dir", "data/interim"))
-        scraped_path = interim_dir / "scraped_listings.csv"
-        seen_ids = self._storage.load_seen_ids(scraped_path) if scraped_path.exists() else set()
+        new_path = Path(data_cfg.get("new_data_path", "data/raw/new/scraped_listings.csv"))
+        seen_ids = self._storage.load_seen_ids(new_path) if new_path.exists() else set()
 
         scrapers = self._build_scrapers(sources=sources)
         collector = DataCollector(scrapers)
         dataset = collector.collect_all(max_items_per_source=limit, seen_ids=seen_ids)
 
         if len(dataset) > 0:
-            if scraped_path.exists():
-                existing = Dataset.from_csv(scraped_path, data_origin="live")
+            if new_path.exists():
+                existing = Dataset.from_csv(new_path, data_origin="new")
                 merged = (existing + dataset).deduplicate()
             else:
                 merged = dataset.deduplicate()
-            self._storage.save_dataset_csv(merged, scraped_path, include_origin=False)
+            self._storage.save_dataset_csv(merged, new_path, include_origin=False)
             logger.info(
                 "Saved %d new scraped listings (%d total) to %s",
                 len(dataset),
                 len(merged),
-                scraped_path,
+                new_path,
             )
             return merged
         else:
             logger.warning("Scraping returned 0 new listings.")
-            if scraped_path.exists():
-                return Dataset.from_csv(scraped_path, data_origin="live")
+            if new_path.exists():
+                return Dataset.from_csv(new_path, data_origin="new")
         return dataset
 
     def run_prepare_data(
@@ -147,21 +146,20 @@ class Pipeline:
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Load, merge, clean, enrich, and save datasets plus markdown report."""
         data_cfg = self.config.get("data", {})
-        legacy_cfg = data_cfg.get("legacy_sources", {})
+        old_cfg = data_cfg.get("old_sources", {})
         outputs_cfg = data_cfg.get("outputs", {})
 
-        yahyahouimdi_dir = legacy_cfg.get("yahyahouimdi_dir", "data/raw/yahyahouimdi")
-        chebil_ilef_dir = legacy_cfg.get("chebil_ilef_dir", "data/raw/chebil_ilef")
+        national_dir = old_cfg.get("national_dir", "data/raw/old/national")
+        grand_tunis_dir = old_cfg.get("grand_tunis_dir", "data/raw/old/grand_tunis")
 
-        combined = self._adapter.load_all(yahyahouimdi_dir, chebil_ilef_dir)
+        combined = self._adapter.load_all(national_dir, grand_tunis_dir)
         if scraped_dataset is None:
-            interim_dir = Path(data_cfg.get("interim_dir", "data/interim"))
-            scraped_path = interim_dir / "scraped_listings.csv"
-            if scraped_path.exists():
-                scraped_dataset = Dataset.from_csv(scraped_path, data_origin="live")
-                logger.info("Loaded %d live scraped listings from %s", len(scraped_dataset), scraped_path)
+            new_path = Path(data_cfg.get("new_data_path", "data/raw/new/scraped_listings.csv"))
+            if new_path.exists():
+                scraped_dataset = Dataset.from_csv(new_path, data_origin="new")
+                logger.info("Loaded %d new scraped listings from %s", len(scraped_dataset), new_path)
         if scraped_dataset is not None and len(scraped_dataset) > 0:
-            # Put fresh live rows FIRST so deduplicate() prefers them over legacy copies.
+            # Put fresh new rows FIRST so deduplicate() prefers them over old copies.
             combined = scraped_dataset + combined
         combined = combined.deduplicate()
 

@@ -1,6 +1,6 @@
 # Tunisian House Price Prediction
 
-An object-oriented Python machine learning project that collects Tunisian real estate **sale** listings from permitted sources, unifies and cleans a multi-source dataset (Tayara, Mubawab, Menzili, Tecnocasa), and trains scikit-learn regression models to estimate advertised listing prices in TND.
+An object-oriented Python machine learning project that collects Tunisian real estate **sale** listings from permitted sources, unifies and cleans a multi-source dataset (Tayara, Mubawab, Menzili, Tecnocasa), and trains regression models to estimate advertised listing prices in TND.
 
 > **University project — Team of 4 (ENSI MR1 — Programmation & AI)**
 >
@@ -21,7 +21,6 @@ An object-oriented Python machine learning project that collects Tunisian real e
 - [Testing](#testing)
 - [Responsible Scraping & Privacy](#responsible-scraping--privacy)
 - [Git Workflow](#git-workflow)
-- [Credits & Attribution](#credits--attribution)
 - [Limitations](#limitations)
 
 ---
@@ -30,18 +29,18 @@ An object-oriented Python machine learning project that collects Tunisian real e
 
 The pipeline runs end to end through modular, testable classes:
 
-1. **Extraction (`scraping/`):** Polite, `robots.txt`-aware scrapers built on `BaseScraper(ABC)` using `requests` + `BeautifulSoup`.
-2. **Legacy Merge (`data/legacy_adapter.py`):** Unifies 6 real Tunisian real estate CSVs from two reference datasets into the canonical 23-column schema while masking PII and harmonizing `S+N` room counts.
-3. **Cleaning (`data/data_cleaner.py`):** Sale-only filtering, non-residential/multi-unit removal, `x1000` price recovery, placeholder price rejection, plausibility bounds, PII verification assertion, cross-source deduplication, and IQR outlier flagging.
+1. **Extraction (`scraping/`):** Polite, `robots.txt`-aware scrapers built on `BaseScraper(ABC)` using `requests` + `BeautifulSoup` for Tayara, Mubawab, Menzili, and Tecnocasa.
+2. **Data Merge (`data/old_data_adapter.py`):** Loads the two archived old data batches (**old/national** and **old/grand_tunis**) into the canonical 23-column schema, masking PII and harmonizing `S+N` room counts. Fresh live scrape output is stored as **new** data under `data/raw/new/`.
+3. **Cleaning (`data/data_cleaner.py`):** Sale-only filtering, non-residential/multi-unit removal, `x1000` price recovery, placeholder price rejection, plausibility bounds, PII verification assertion, cross-source deduplication (preferring new rows), and IQR outlier flagging.
 4. **Processing (`data/data_processor.py`):** Official Tunisian governorate/region normalization (24 governorates → 7 INS regions), floor parsing (`etage_num`), amenities & text signals extraction, house built-vs-land surface handling, `S+N` enforcement, and `groupe_bien` grouping.
-5. **Modeling (`features/` & `models/`):** Leak-free scikit-learn `Pipeline` + `ColumnTransformer` comparing a hierarchical median `prix_m2` baseline against `LinearRegression`, `RandomForestRegressor`, and `HistGradientBoostingRegressor`.
+5. **Modeling (`features/` & `models/`):** Leak-free scikit-learn `Pipeline` + `ColumnTransformer` comparing a hierarchical median `prix_m2` baseline against `LinearRegression`, `RandomForestRegressor`, `HistGradientBoostingRegressor`, and optional `XGBRegressor` (CUDA when available, CPU fallback).
 6. **Prediction (`models/price_predictor.py` & `main.py`):** Loads the saved `joblib` bundle and predicts advertised prices with an honest `±median_pct_error` range.
 
 ---
 
 ## OOP Architecture & UML Diagram
 
-The codebase explicitly demonstrates **abstraction (`ABC`)**, **inheritance (`<|--`)**, **composition (`*--`)**, **aggregation (`o--`)**, **encapsulation (`_protected`, `__private`, `@property`)**, **class variables**, **`@classmethod` / `@staticmethod`**, **dunder methods** (`__len__`, `__getitem__`, `__add__`, `__eq__`, `__str__`, `__repr__`), and **custom exceptions** (`InvalidListingError`, `ScrapingBlockedError`).
+The codebase explicitly demonstrates **abstraction (`ABC`)**, **inheritance (`<|--`)**, **composition (`*--`)**, **aggregation (`o--`)**, **encapsulation** (`_protected`, `__private`, `@property`), **class variables**, **`@classmethod` / `@staticmethod`**, **dunder methods** (`__len__`, `__getitem__`, `__add__`, `__eq__`, `__str__`, `__repr__`), and **custom exceptions** (`InvalidListingError`, `ScrapingBlockedError`).
 
 ```mermaid
 classDiagram
@@ -110,6 +109,10 @@ classDiagram
         +discover_urls(max_urls) list
         +parse_listing(url, html, metadata) Listing
     }
+    class MenziliScraper {
+        +discover_urls(max_urls) list
+        +parse_listing(url, html, metadata) Listing
+    }
 
     class DataCollector {
         -list~BaseScraper~ _scrapers
@@ -122,10 +125,10 @@ classDiagram
         +save_dataset_csv(dataset, path) void
     }
 
-    class LegacyCsvAdapter {
-        +load_yahyahouimdi(dir) Dataset
-        +load_chebil_ilef(dir) Dataset
-        +load_all(y_dir, c_dir) Dataset
+    class OldDataAdapter {
+        +load_old_national(dir) Dataset
+        +load_old_grand_tunis(dir) Dataset
+        +load_all(dir_a, dir_b) Dataset
     }
 
     class DataCleaner {
@@ -158,7 +161,7 @@ classDiagram
 
     class Pipeline {
         -DataStorage _storage
-        -LegacyCsvAdapter _adapter
+        -OldDataAdapter _adapter
         -DataCleaner _cleaner
         -DataProcessor _processor
         -ModelTrainer _trainer
@@ -173,11 +176,12 @@ classDiagram
     BaseScraper <|-- TayaraScraper : inherits
     BaseScraper <|-- MubawabScraper : inherits
     BaseScraper <|-- TecnocasaScraper : inherits
+    BaseScraper <|-- MenziliScraper : inherits
     DataCollector o-- BaseScraper : aggregation
     Dataset o-- Listing : contains
     ModelTrainer *-- FeatureEngineer : composition
     Pipeline *-- DataStorage : composition
-    Pipeline *-- LegacyCsvAdapter : composition
+    Pipeline *-- OldDataAdapter : composition
     Pipeline *-- DataCleaner : composition
     Pipeline *-- DataProcessor : composition
     Pipeline *-- ModelTrainer : composition
@@ -192,11 +196,11 @@ classDiagram
 | Encapsulation & `@property` validation | `Listing.__prix_dt`, `Listing.__surface_m2`, read-only `Listing.typologie` & `Listing.prix_m2` |
 | `@classmethod` & `@staticmethod` | `Listing.from_dict`, `Dataset.from_csv`, `TextExtractor.*` regex helpers |
 | Dunder methods | `Listing` (`__str__`, `__repr__`, `__eq__`, `__hash__`), `Dataset` (`__len__`, `__getitem__`, `__iter__`, `__add__`) |
-| `ABC`, inheritance, `super()`, polymorphism | `BaseScraper(ABC)` → `TayaraScraper`, `MubawabScraper`, `TecnocasaScraper` |
+| `ABC`, inheritance, `super()`, polymorphism | `BaseScraper(ABC)` → `TayaraScraper`, `MubawabScraper`, `TecnocasaScraper`, `MenziliScraper` |
 | Composition vs Aggregation | `BaseScraper *-- RateLimiter/RobotsGuard`, `Pipeline *-- Storage/Cleaner/Processor/Trainer`, `DataCollector o-- BaseScraper` |
 | Custom exceptions | `InvalidListingError(ValueError)`, `ScrapingBlockedError(RuntimeError)` |
 | Regular expressions (`re`) | `TextExtractor` (prices, surfaces, `S+N`, FR/AR transaction/negation, PII masking, `robots.txt` wildcards) |
-| BeautifulSoup (`bs4`) | `MubawabScraper` (`find_all` + custom tag filter `_is_feature_tag`), `TayaraScraper` (`<script id="__NEXT_DATA__">`), `TecnocasaScraper` (Vue `:estate` + HTML description cleanup) |
+| BeautifulSoup (`bs4`) | `MubawabScraper` (`find_all` + custom tag filter `_is_feature_tag`), `TayaraScraper` (`<script id="__NEXT_DATA__">`), `TecnocasaScraper` (Vue `:estate` + HTML description cleanup), `MenziliScraper` (JSON-LD + sitemap discovery) |
 
 ---
 
@@ -215,37 +219,39 @@ description_brute, date_scraping, date_publication
 - **Surface:** in square meters (`m²`).
 - **`type_transaction`:** `vente` / `location` / `inconnu` (cleaned dataset keeps `vente` only).
 - **`type_bien`:** `appartement` / `maison_villa`.
-- **`id`:** prefixed with source name (e.g., `tayara_...`, `mubawab_...`, `tecnocasa_...`, `menzili_legacy_0001`).
+- **`id`:** prefixed with source name (e.g., `tayara_...`, `mubawab_...`, `tecnocasa_...`, `menzili_old_0001`).
 - **Unknown values:** empty string in CSV (`NaN` in pandas).
 - **Encoding & privacy:** UTF-8, zero seller phone numbers or emails.
-- **`S+N` convention:** **`S+1` = 1 bedroom + 1 living room (salon)** → `nb_chambres = 1`, `nb_pieces = 2`. In general, `nb_pieces = nb_chambres + 1` (e.g., studio/`S+0` → `0 / 1`, `S+2` → `2 / 3`, `S+3` → `3 / 4`). Verified 100% across all **9,228** rows that contain both counts. Because `nb_pieces` is linearly redundant with `nb_chambres`, `FeatureEngineer` passes `nb_chambres` only to regression models.
+- **`S+N` convention:** **`S+1` = 1 bedroom + 1 living room (salon)** → `nb_chambres = 1`, `nb_pieces = 2`. In general, `nb_pieces = nb_chambres + 1` (e.g., studio/`S+0` → `0 / 1`, `S+2` → `2 / 3`, `S+3` → `3 / 4`). Verified 100% across all **10,376** rows that contain both counts. Because `nb_pieces` is linearly redundant with `nb_chambres`, `FeatureEngineer` passes `nb_chambres` only to regression models.
 
 ---
 
 ## Data Integration & Cleaning Funnel
 
-Merged from 6 raw CSVs stored PII-sanitized under `data/raw/`:
+The project combines three batches stored PII-sanitized under `data/raw/`:
 
-| Origin | Sources | Raw Rows | Coverage |
-|---|---|---|---|
-| `yahyahouimdi` | `tayara`, `mubawab`, `tecnocasa` | 5,490 | Nationwide (24 governorates), `appartement` + `maison_villa`, 2026 |
-| `chebil_ilef` | `menzili`, `mubawab`, `tayara` | 6,071 | Grand Tunis `appartement` (older snapshot) |
+| Data batch | Folder | Sources | Raw Rows | Coverage |
+|---|---|---|---|---|
+| Old national | `data/raw/old/national/` | `tayara`, `mubawab`, `tecnocasa` | 5,490 | Nationwide (24 governorates), `appartement` + `maison_villa`, 2026 |
+| Old Grand Tunis | `data/raw/old/grand_tunis/` | `menzili`, `mubawab`, `tayara` | 6,071 | Grand Tunis `appartement` (older snapshot) |
+| New live scrape | `data/raw/new/` | `tayara`, `mubawab`, `tecnocasa`, `menzili` | 1,621 | Fresh live listings across all 4 portals |
 
-*(Note: 193 unmasked phone/email cells in `chebil_ilef/apartments_db.mubawab.csv` were sanitized to `[tel]` / `[email]` during import.)*
+*(Note: phone/email cells in the archived Mubawab batch were sanitized to `[tel]` / `[email]` during import.)*
 
 Funnel summary (see [cleaning_report.md](data/processed/cleaning_report.md)):
 
-- Valid listings loaded via `Listing.from_dict`: **10,544** (after initial `Dataset` deduplication / invalid row skips)
-- Sale-only filter (`vente`): **10,181** (363 dropped)
-- Non-residential / multi-unit / buyer-search filter: **10,060** (121 dropped)
-- Thousands heuristic (`x1000`): 458 scaled, 32 invalidated; placeholder prices (`1 111 000`, `1 234 567`, ...): 22 invalidated
-- Bounds enforced (`prix_dt` `[50k; 10M]`, `surface_m2` `[30; 2,500]`, `prix_m2` `[300; 15,000]`)
-- Cross-source & fallback deduplication (preferring richer / newer rows): **9,904** final cleaned rows
-  - By source: `tayara` **3,967** · `mubawab` **2,953** · `menzili` **1,825** · `tecnocasa` **1,159**
-  - By property type: `appartement` **7,815** · `maison_villa` **2,089**
-  - By origin: `chebil_ilef` **5,535** · `yahyahouimdi` **4,369**
-- IQR × 2.5 outliers flagged: **73**
-- **Train-ready rows (valid `prix_dt`):** **8,806** (verified **0** leftover phone numbers/emails in `titre` and `description_brute`)
+- Raw loaded via `Listing.from_dict`: **12,649** valid rows (533 invalid rows skipped); **11,546** remain after initial `Dataset` deduplication
+- Sale-only filter (`vente`): **11,183** (363 dropped)
+- Non-residential / multi-unit / buyer-search filter: **11,045** (138 dropped)
+- Missing/duplicate IDs: **0** dropped
+- Thousands heuristic (`x1000`): 464 scaled, 32 invalidated; placeholder prices (`1 111 000`, `1 234 567`, ...): 24 invalidated
+- Bounds enforced (`prix_dt` `[50k; 10M]`, `surface_m2` `[30; 2,500]`, `prix_m2` `[300; 15,000]`): 308 prices, 238 surfaces, 104 bedroom counts, 42 bathroom counts, 16 low-`prix_m2` surfaces, and 11 high-`prix_m2` prices invalidated
+- Cross-source & fallback deduplication (preferring richer / newer rows): **10,856** final cleaned rows (189 dropped)
+  - By source: `tayara` **4,181** · `mubawab` **3,183** · `menzili` **2,135** · `tecnocasa` **1,357**
+  - By property type: `appartement` **8,471** · `maison_villa` **2,385**
+  - By origin: `old` **9,311** · `new` **1,545**
+- IQR × 2.5 outliers flagged: **80**
+- **Train-ready rows (valid `prix_dt`):** **9,698** (verified **0** leftover phone numbers/emails in `titre` and `description_brute`)
 
 ![Median price per m2 by governorate](reports/figures/prix_m2_by_governorate.png)
 
@@ -253,29 +259,30 @@ Funnel summary (see [cleaning_report.md](data/processed/cleaning_report.md)):
 
 ## Machine Learning Results & Drift Analysis
 
-Evaluated on a **locked held-out test set** (`N = 1,762`, 20% split stratified by `type_bien + data_origin`, `random_state = 42`). All imputers, scalers, and encoders fit strictly on training data inside a scikit-learn `Pipeline` + `ColumnTransformer`. **`prix_m2` is strictly excluded from model input features** to prevent target leakage.
+Evaluated on a **locked held-out test set** (`N = 1,948`, 20% split grouped by `groupe_bien`, `random_state = 42`). All imputers, scalers, and encoders fit strictly on training data inside a scikit-learn `Pipeline` + `ColumnTransformer`. **`prix_m2` is strictly excluded from model input features** to prevent target leakage.
 
 | Model | MAE (DT) | RMSE (DT) | R² | Median % Error | Within ±20% |
 |---|---:|---:|---:|---:|---:|
-| `baseline_median_prix_m2` | 142,410 | 329,565 | 0.346 | 21.3% | 48.0% |
-| `linear_regression` (log target) | 143,455 | 445,229 | -0.194 | 22.0% | 46.8% |
-| `random_forest` (log target) | 129,015 | 277,828 | 0.535 | 20.9% | 48.4% |
-| **`hist_gradient_boosting` (best)** | **117,534** | **257,041** | **0.602** | **18.1%** | **54.8%** |
+| `baseline_median_prix_m2` | 144,843 | 291,706 | 0.443 | 22.6% | 45.1% |
+| `linear_regression` (log target) | 138,367 | 261,101 | 0.554 | 22.9% | 44.1% |
+| `random_forest` (log target) | 125,237 | 239,269 | 0.625 | 20.5% | 49.1% |
+| `hist_gradient_boosting` (log target) | 117,438 | 221,443 | 0.679 | 18.3% | 53.2% |
+| **`xgboost_gpu` (best, log target)** | **114,404** | **217,726** | **0.690** | **18.2%** | **54.6%** |
 
-*(Unregularized log-target `LinearRegression` suffers extreme `expm1` tail errors on rare categories, demonstrating why regularized/tree models outperform plain OLS on noisy real estate data.)*
+*(When XGBoost or CUDA is unavailable the trainer automatically falls back to `hist_gradient_boosting` or `xgboost_cpu`.)*
 
 ![Model comparison](reports/figures/model_comparison.png)
 
 ### Per-Origin Breakdown & Temporal Drift
 
-Because `chebil_ilef` covers older Grand Tunis apartments only while `yahyahouimdi` covers all of Tunisia (including villas/houses) in 2026, we evaluate both separately:
+The `old` batch covers archived snapshots, while `new` contains fresh live listings collected across all four portals:
 
 | Data Origin | Test N | MAE (DT) | Median % Error | Within ±20% | Grand Tunis Apt Median `prix_m2` |
 |---|---:|---:|---:|---:|---:|
-| `chebil_ilef` | 967 | 88,852 | 16.3% | 59.6% | 2,600 DT/m² |
-| `yahyahouimdi` | 795 | 152,422 | 20.4% | 48.9% | 2,730 DT/m² |
+| `old` | 1,654 | 109,026 | 18.0% | 54.8% | 2,636 DT/m² |
+| `new` | 294 | 144,661 | 18.8% | 53.4% | 2,788 DT/m² |
 
-Observed drift on comparable Grand Tunis apartments is **+5.0% median** (`2,600` → `2,730 DT/m²`).
+Observed drift on comparable Grand Tunis apartments is **+5.8% median** (`2,636` → `2,788 DT/m²`).
 
 ![Price drift Grand Tunis apartments](reports/figures/price_drift_grand_tunis.png)
 
@@ -288,8 +295,11 @@ tunisian-house-price-prediction/
 ├── config/config.yaml
 ├── data/
 │   ├── README.md
-│   ├── raw/{yahyahouimdi,chebil_ilef}/
-│   ├── interim/
+│   ├── raw/
+│   │   ├── old/
+│   │   │   ├── national/   # tayara.csv, mubawab.csv, tecnocasa.csv
+│   │   │   └── grand_tunis/ # menzili.csv, mubawab.csv, tayara.csv
+│   │   └── new/            # scraped_listings.csv (live scrape output)
 │   └── processed/
 │       ├── merged_listings_23col.csv
 │       ├── dataset_immo_tunisie_clean.csv
@@ -303,15 +313,16 @@ tunisian-house-price-prediction/
 ├── src/house_price_prediction/
 │   ├── utils/      # logger.py, text_extractor.py, robots_guard.py
 │   ├── data/       # exceptions.py, listing.py, dataset.py, data_storage.py,
-│   │               # legacy_adapter.py, data_cleaner.py, data_processor.py
+│   │               # old_data_adapter.py, data_cleaner.py, data_processor.py
 │   ├── scraping/   # rate_limiter.py, base_scraper.py, tayara_scraper.py,
-│   │               # mubawab_scraper.py, tecnocasa_scraper.py, data_collector.py
+│   │               # mubawab_scraper.py, tecnocasa_scraper.py,
+│   │               # menzili_scraper.py, data_collector.py
 │   ├── features/   # feature_engineer.py
 │   ├── models/     # model_trainer.py, price_predictor.py
 │   └── pipeline/   # pipeline.py
 ├── tests/
 │   ├── fixtures/   # offline HTML snapshots (no live requests in tests)
-│   └── test_*.py   # 36 unit & integration tests
+│   └── test_*.py   # 40 unit & integration tests
 ├── main.py
 ├── pyproject.toml
 └── requirements.txt
@@ -372,21 +383,21 @@ python main.py --mode predict \
 Example output:
 
 ```text
-Estimated price (hist_gradient_boosting): 378,500 DT
-Range (±18.1% median test error): 310,200 DT – 446,800 DT
+Estimated price (xgboost_gpu): 365,900 DT
+Range (±18.2% median test error): 299,400 DT – 432,400 DT
 ```
 
 ---
 
 ## Testing
 
-All 36 automated tests run completely offline using mocked HTTP sessions, saved HTML fixtures, and synthetic datasets:
+All 40 automated tests run completely offline using mocked HTTP sessions, saved HTML fixtures, and synthetic datasets:
 
 ```fish
 pytest
 ```
 
-Covers: regex & PII masking, wildcard `robots.txt` rules (incl. Mubawab `Disallow: /*:`), `Listing` encapsulation & dunders, `Dataset` operations, abstract `BaseScraper`, circuit breaker on 403/429/CAPTCHA, all 3 site parsers (incl. Mubawab photo-count price bug fix & Tecnocasa `:estate` JSON), `DataCollector` aggregation, `LegacyCsvAdapter` `S+N` conversion & PII masking, `DataCleaner`, `DataProcessor`, leakage guards, `ModelTrainer`, `PricePredictor`, and `Pipeline`.
+Covers: regex & PII masking, wildcard `robots.txt` rules (incl. Mubawab `Disallow: /*:`), `Listing` encapsulation & dunders, `Dataset` operations, abstract `BaseScraper`, circuit breaker on 403/429/CAPTCHA, all 4 site parsers (incl. Mubawab photo-count price bug fix & Tecnocasa `:estate` JSON & Menzili JSON-LD), `DataCollector` aggregation, `OldDataAdapter` `S+N` conversion & PII masking, `DataCleaner`, `DataProcessor`, leakage guards, `ModelTrainer`, `PricePredictor`, and `Pipeline`.
 
 ---
 
@@ -409,20 +420,9 @@ Covers: regex & PII masking, wildcard `robots.txt` rules (incl. Mubawab `Disallo
 
 ---
 
-## Credits & Attribution
-
-This project builds upon and refactors ideas and public datasets from two Tunisian open-source repositories, re-architected into a modular OOP pipeline using `BeautifulSoup`, `requests`, and `scikit-learn`:
-
-1. **[yahyahouimdi/Tunisian-real-estate-price-prediction-model](https://github.com/yahyahouimdi/Tunisian-real-estate-price-prediction-model)** (MIT License, © 2026 Yahya Houimdi) — primary scraping structure, regex/location normalization ideas, 23-column French schema, and Tayara/Mubawab/Tecnocasa raw CSVs (`data/raw/yahyahouimdi/`).
-2. **[Chebil-Ilef/Apartment-Price-Predictor](https://github.com/Chebil-Ilef/Apartment-Price-Predictor)** — legacy Grand Tunis apartment CSVs from Menzili, Mubawab, and Tayara (`data/raw/chebil_ilef/`, PII-masked before storage).
-
-All OOP refactoring, unified `S+N` (`nb_pieces = nb_chambres + 1`) standardization, `BeautifulSoup` filter parsers, PII sanitization/assertions, cross-source deduplication, drift evaluation, CLI, and offline test suite were written for this repository.
-
----
-
 ## Limitations
 
 - Advertised listing prices are not final transaction prices.
-- `chebil_ilef` data is Grand Tunis apartments only and older than `yahyahouimdi`'s 2026 listings.
+- The `old` Grand Tunis batch covers apartments only and predates the refreshed `new` live scrape.
 - Free-text descriptions leave many amenities unmentioned (encoded distinctly as unknown rather than `False`).
 - Predictions are educational estimates and not professional real estate valuations.

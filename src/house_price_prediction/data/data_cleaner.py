@@ -25,9 +25,8 @@ DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
 RESIDENTIAL_TYPES = {"appartement", "maison_villa", "duplex", "studio", "maison", "villa"}
 
 ORIGIN_PRIORITY = {
-    "live": 3,
-    "yahyahouimdi": 2,
-    "chebil_ilef": 1,
+    "new": 3,
+    "old": 2,
 }
 
 S_PLUS_N_TITLE = r"\bs\s*\+?\s*(\d)\b"
@@ -237,7 +236,7 @@ class DataCleaner:
             assert remaining == 0, f"Unmasked PII detected in {col}: {remaining} row(s)"
         self._note("7) PII masked and verified clean in titre and description_brute")
 
-        # 8) Cross-source & intra-source deduplication (prefer live > yahyahouimdi > chebil_ilef, richer row)
+        # 8) Cross-source & intra-source deduplication (prefer new > old, richer row)
         out = self._deduplicate(out)
 
         # 9) Flag statistical outliers (IQR x 2.5 within type_bien)
@@ -295,7 +294,7 @@ class DataCleaner:
                     work[cname] = work[col].round(0)
                 content_cols.append(cname)
 
-        # Avoid collapsing legacy rows that all have empty titles + empty city/price
+        # Avoid collapsing old rows that all have empty titles + empty city/price
         if content_cols:
             has_content = work["_k_prix_dt"].notna() & work["_k_surface_m2"].notna() if ("_k_prix_dt" in work.columns and "_k_surface_m2" in work.columns) else pd.Series(True, index=work.index)
             if "_k_titre" in work.columns:

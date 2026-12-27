@@ -237,7 +237,7 @@ def _normalize_floor(value: object) -> str:
     m = re.search(r"\b[ée]tage\s*(\d{1,2})\b", text)
     if m:
         return f"floor_{int(m.group(1))}"
-    # Ordinal alone (e.g. chebil mubawab: "1er", "2ème", "4e")
+    # Ordinal alone (e.g. old Mubawab data: "1er", "2ème", "4e")
     m = re.fullmatch(r"(\d{1,2})\s*(?:er|ème|eme|e|ère|ere)", text)
     if m:
         return f"floor_{int(m.group(1))}"
@@ -390,7 +390,7 @@ class DataProcessor:
         # Determine which rows need free-text amenity extraction
         source_s = out["source"].fillna("").astype(str).str.lower() if "source" in out.columns else pd.Series("", index=out.index)
         origin_s = out["data_origin"].fillna("").astype(str).str.lower() if "data_origin" in out.columns else pd.Series("", index=out.index)
-        reextract_tayara = source_s.eq("tayara") & origin_s.eq("yahyahouimdi")
+        reextract_tayara = source_s.eq("tayara") & origin_s.eq("old")
 
         amenity_dicts = combined.apply(lambda t: TextExtractor.extract_amenities(t) if t else {})
         for col in AMENITY_COLUMNS:

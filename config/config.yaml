@@ -6,11 +6,11 @@ project:
 
 data:
   raw_dir: data/raw
-  interim_dir: data/interim
   processed_dir: data/processed
-  legacy_sources:
-    yahyahouimdi_dir: data/raw/yahyahouimdi
-    chebil_ilef_dir: data/raw/chebil_ilef
+  old_sources:
+    national_dir: data/raw/old/national
+    grand_tunis_dir: data/raw/old/grand_tunis
+  new_data_path: data/raw/new/scraped_listings.csv
   outputs:
     merged_23col: data/processed/merged_listings_23col.csv
     clean_enriched: data/processed/dataset_immo_tunisie_clean.csv

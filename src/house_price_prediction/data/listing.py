@@ -154,7 +154,7 @@ class Listing:
         description_brute: Optional[str] = None,
         date_scraping: Optional[str] = None,
         date_publication: Optional[str] = None,
-        data_origin: str = "live",
+        data_origin: str = "new",
     ) -> None:
         if not isinstance(id, str) or not id.strip():
             raise InvalidListingError("id must be a non-empty string")
@@ -211,7 +211,7 @@ class Listing:
             or datetime.now().isoformat(timespec="seconds")
         )
         self.date_publication = _to_optional_str(date_publication)
-        self.data_origin = _to_optional_str(data_origin) or "live"
+        self.data_origin = _to_optional_str(data_origin) or "new"
 
     @staticmethod
     def _validate_count(value: Any, field_name: str, minimum: int) -> Optional[int]:
@@ -303,7 +303,7 @@ class Listing:
         return record
 
     @classmethod
-    def from_dict(cls, row: dict[str, Any], data_origin: str = "live") -> "Listing":
+    def from_dict(cls, row: dict[str, Any], data_origin: str = "new") -> "Listing":
         """Construct a validated Listing from a raw dictionary or CSV row."""
         origin = _to_optional_str(row.get("data_origin")) or data_origin
         return cls(

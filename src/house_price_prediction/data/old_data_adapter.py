@@ -1,4 +1,4 @@
-"""Adapters for loading and sanitizing legacy CSV datasets into Dataset objects."""
+"""Adapters for loading and sanitizing archived CSV datasets into Dataset objects."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from house_price_prediction.utils.text_extractor import TextExtractor
 
 logger = get_logger(__name__)
 
-YAHYAHOUIMDI_FILES = (
-    "annonces_tayara.csv",
-    "annonces_mubawab.csv",
-    "annonces_tecnocasa.csv",
+NATIONAL_FILES = (
+    "tayara.csv",
+    "mubawab.csv",
+    "tecnocasa.csv",
 )
 
 
@@ -110,19 +110,19 @@ def _enforce_sn_pieces(nb_chambres: int | None, nb_pieces: int | None = None) ->
     return None, nb_pieces
 
 
-class LegacyCsvAdapter:
-    """Loads legacy real-estate CSV archives into unified Dataset instances."""
+class OldDataAdapter:
+    """Loads archived old real-estate CSV batches into unified Dataset instances."""
 
-    def load_yahyahouimdi(self, directory: str | Path) -> Dataset:
-        """Load yahyahouimdi CSVs, converting nb_pieces = nb_chambres + 1 and masking PII."""
+    def load_old_national(self, directory: str | Path) -> Dataset:
+        """Load the old national CSVs, converting nb_pieces = nb_chambres + 1 and masking PII."""
         base = Path(directory)
         dataset = Dataset()
         skipped = 0
 
-        for filename in YAHYAHOUIMDI_FILES:
+        for filename in NATIONAL_FILES:
             path = base / filename
             if not path.exists():
-                logger.warning("Missing yahyahouimdi CSV: %s", path)
+                logger.warning("Missing old national CSV: %s", path)
                 continue
 
             df = pd.read_csv(path, low_memory=False)
@@ -162,31 +162,31 @@ class LegacyCsvAdapter:
                     "date_publication": _clean_str(raw.get("date_publication")),
                 }
                 try:
-                    dataset.add(Listing.from_dict(row, data_origin="yahyahouimdi"))
+                    dataset.add(Listing.from_dict(row, data_origin="old"))
                     loaded += 1
                 except InvalidListingError as exc:
                     skipped += 1
-                    logger.debug("Skipped yahyahouimdi row in %s: %s", filename, exc)
+                    logger.debug("Skipped old national row in %s: %s", filename, exc)
 
             logger.info("Loaded %d listings from %s", loaded, filename)
 
         if skipped:
-            logger.warning("Skipped %d invalid yahyahouimdi rows", skipped)
+            logger.warning("Skipped %d invalid old national rows", skipped)
         return dataset
 
-    def load_chebil_ilef(self, directory: str | Path) -> Dataset:
-        """Load Chebil-Ilef CSVs (menzili, mubawab, tayara), mask PII, and merge via Dataset.__add__."""
+    def load_old_grand_tunis(self, directory: str | Path) -> Dataset:
+        """Load the old Grand Tunis CSVs (menzili, mubawab, tayara), mask PII, and merge via Dataset.__add__."""
         base = Path(directory)
         return (
-            self._load_menzili(base / "apartments_db.menzili.csv")
-            + self._load_chebil_mubawab(base / "apartments_db.mubawab.csv")
-            + self._load_chebil_tayara(base / "apartments_db.tayara.csv")
+            self._load_old_menzili(base / "menzili.csv")
+            + self._load_old_mubawab(base / "mubawab.csv")
+            + self._load_old_tayara(base / "tayara.csv")
         )
 
-    def _load_menzili(self, path: Path) -> Dataset:
+    def _load_old_menzili(self, path: Path) -> Dataset:
         dataset = Dataset()
         if not path.exists():
-            logger.warning("Missing Chebil-Ilef CSV: %s", path)
+            logger.warning("Missing old Grand Tunis CSV: %s", path)
             return dataset
 
         df = pd.read_csv(path, low_memory=False)
@@ -197,7 +197,7 @@ class LegacyCsvAdapter:
             nb_chambres, nb_pieces = _enforce_sn_pieces(nb_chambres, raw_pieces)
 
             row = {
-                "id": f"menzili_legacy_{idx:04d}",
+                "id": f"menzili_old_{idx:04d}",
                 "source": "menzili",
                 "url": None,
                 "type_transaction": "vente",
@@ -222,7 +222,7 @@ class LegacyCsvAdapter:
                 "date_publication": None,
             }
             try:
-                dataset.add(Listing.from_dict(row, data_origin="chebil_ilef"))
+                dataset.add(Listing.from_dict(row, data_origin="old"))
             except InvalidListingError as exc:
                 skipped += 1
                 logger.debug("Skipped menzili row %d: %s", idx, exc)
@@ -230,10 +230,10 @@ class LegacyCsvAdapter:
         logger.info("Loaded %d listings from %s (skipped %d)", len(dataset), path.name, skipped)
         return dataset
 
-    def _load_chebil_mubawab(self, path: Path) -> Dataset:
+    def _load_old_mubawab(self, path: Path) -> Dataset:
         dataset = Dataset()
         if not path.exists():
-            logger.warning("Missing Chebil-Ilef CSV: %s", path)
+            logger.warning("Missing old Grand Tunis CSV: %s", path)
             return dataset
 
         df = pd.read_csv(path, low_memory=False)
@@ -261,7 +261,7 @@ class LegacyCsvAdapter:
             desc = TextExtractor.mask_pii("\n".join(parts)) if parts else None
 
             row = {
-                "id": f"mubawab_legacy_{digest}",
+                "id": f"mubawab_old_{digest}",
                 "source": "mubawab",
                 "url": None,
                 "type_transaction": "vente",
@@ -286,18 +286,18 @@ class LegacyCsvAdapter:
                 "date_publication": None,
             }
             try:
-                dataset.add(Listing.from_dict(row, data_origin="chebil_ilef"))
+                dataset.add(Listing.from_dict(row, data_origin="old"))
             except InvalidListingError as exc:
                 skipped += 1
-                logger.debug("Skipped chebil mubawab row %d: %s", idx, exc)
+                logger.debug("Skipped old Grand Tunis mubawab row %d: %s", idx, exc)
 
         logger.info("Loaded %d listings from %s (skipped %d)", len(dataset), path.name, skipped)
         return dataset
 
-    def _load_chebil_tayara(self, path: Path) -> Dataset:
+    def _load_old_tayara(self, path: Path) -> Dataset:
         dataset = Dataset()
         if not path.exists():
-            logger.warning("Missing Chebil-Ilef CSV: %s", path)
+            logger.warning("Missing old Grand Tunis CSV: %s", path)
             return dataset
 
         df = pd.read_csv(path, low_memory=False)
@@ -312,7 +312,7 @@ class LegacyCsvAdapter:
             desc = TextExtractor.mask_pii(desc_raw) if desc_raw else None
 
             row = {
-                "id": f"tayara_legacy_{digest}",
+                "id": f"tayara_old_{digest}",
                 "source": "tayara",
                 "url": None,
                 "type_transaction": "vente",
@@ -337,17 +337,17 @@ class LegacyCsvAdapter:
                 "date_publication": None,
             }
             try:
-                dataset.add(Listing.from_dict(row, data_origin="chebil_ilef"))
+                dataset.add(Listing.from_dict(row, data_origin="old"))
             except InvalidListingError as exc:
                 skipped += 1
-                logger.debug("Skipped chebil tayara row %d: %s", idx, exc)
+                logger.debug("Skipped old Grand Tunis tayara row %d: %s", idx, exc)
 
         logger.info("Loaded %d listings from %s (skipped %d)", len(dataset), path.name, skipped)
         return dataset
 
-    def load_all(self, yahyahouimdi_dir: str | Path, chebil_ilef_dir: str | Path) -> Dataset:
-        """Load and merge both legacy sources using Dataset.__add__."""
-        return self.load_yahyahouimdi(yahyahouimdi_dir) + self.load_chebil_ilef(chebil_ilef_dir)
+    def load_all(self, national_dir: str | Path, grand_tunis_dir: str | Path) -> Dataset:
+        """Load and merge both old batches using Dataset.__add__."""
+        return self.load_old_national(national_dir) + self.load_old_grand_tunis(grand_tunis_dir)
 
     @staticmethod
     def sanitize_raw_csv(src: Path, dst: Path, text_cols: list[str]) -> int:

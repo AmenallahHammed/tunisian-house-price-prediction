@@ -74,7 +74,7 @@ def test_listing_from_dict_to_dict_and_dunders() -> None:
         "piscine": "None",
         "description_brute": "Mail: test@example.tn",
     }
-    item = Listing.from_dict(row, data_origin="legacy")
+    item = Listing.from_dict(row, data_origin="old")
     assert item.source == "mubawab"
     assert item.nb_pieces == 4
     assert item.nb_salles_bain is None
@@ -89,7 +89,7 @@ def test_listing_from_dict_to_dict_and_dunders() -> None:
     assert "test@example.tn" not in serialized["description_brute"]
 
     with_origin = item.to_dict(include_origin=True)
-    assert with_origin["data_origin"] == "legacy"
+    assert with_origin["data_origin"] == "old"
 
     same = _sample_listing(id="mub-10")
     assert item == same

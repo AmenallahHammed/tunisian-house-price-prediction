@@ -58,7 +58,7 @@ class Dataset:
         return pd.DataFrame(rows, columns=columns)
 
     @classmethod
-    def from_csv(cls, path: str | Path, data_origin: str = "live") -> "Dataset":
+    def from_csv(cls, path: str | Path, data_origin: str = "new") -> "Dataset":
         """Load listings from a UTF-8 CSV file."""
         file_path = Path(path)
         items: list[Listing] = []
