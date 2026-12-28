@@ -1,0 +1,105 @@
+{
+  "best_model_name": "xgboost_gpu",
+  "feature_columns": [
+    "surface_m2",
+    "surface_terrain_m2",
+    "nb_chambres",
+    "nb_salles_bain",
+    "etage_num",
+    "ascenseur",
+    "parking",
+    "piscine",
+    "climatisation",
+    "chauffage_central",
+    "meuble",
+    "neuf_promoteur",
+    "haut_standing",
+    "jardin",
+    "vue_mer",
+    "terrasse",
+    "cuisine_equipee",
+    "a_renover",
+    "type_bien",
+    "region",
+    "gouvernorat",
+    "ville"
+  ],
+  "metrics": {
+    "baseline_median_prix_m2": {
+      "mae": 144843.16989538207,
+      "rmse": 291705.5431732999,
+      "r2": 0.44288409540508844,
+      "median_pct_error": 22.56583278472679,
+      "within_20_pct": 45.071868583162214,
+      "n_samples": 1948
+    },
+    "linear_regression": {
+      "mae": 138367.3506860637,
+      "rmse": 261101.45030423865,
+      "r2": 0.5536507993718587,
+      "median_pct_error": 22.933443224766325,
+      "within_20_pct": 44.096509240246405,
+      "n_samples": 1948,
+      "device": "cpu",
+      "fit_time_sec": 0.309
+    },
+    "random_forest": {
+      "mae": 125236.72083756469,
+      "rmse": 239269.41906878745,
+      "r2": 0.6251732447986662,
+      "median_pct_error": 20.507721369802447,
+      "within_20_pct": 49.07597535934292,
+      "n_samples": 1948,
+      "device": "cpu",
+      "fit_time_sec": 0.927
+    },
+    "hist_gradient_boosting": {
+      "mae": 117437.54557640603,
+      "rmse": 221442.92874365806,
+      "r2": 0.6789447127775617,
+      "median_pct_error": 18.270654005335917,
+      "within_20_pct": 53.234086242299796,
+      "n_samples": 1948,
+      "device": "cpu",
+      "fit_time_sec": 0.93
+    },
+    "xgboost_gpu": {
+      "mae": 114404.03370586861,
+      "rmse": 217726.43750748332,
+      "r2": 0.6896308647175264,
+      "median_pct_error": 18.169060878324494,
+      "within_20_pct": 54.62012320328542,
+      "n_samples": 1948,
+      "device": "cuda",
+      "fit_time_sec": 0.882
+    }
+  },
+  "origin_breakdown": {
+    "new": {
+      "mae": 144660.87236329477,
+      "rmse": 297198.02071499306,
+      "r2": 0.566117496712196,
+      "median_pct_error": 18.76073077144218,
+      "within_20_pct": 53.40136054421769,
+      "n_samples": 294
+    },
+    "old": {
+      "mae": 109025.85319481463,
+      "rmse": 200326.99149244398,
+      "r2": 0.7193919213765232,
+      "median_pct_error": 18.03727567959609,
+      "within_20_pct": 54.83675937122128,
+      "n_samples": 1654
+    }
+  },
+  "beats_baseline": true,
+  "use_log_target": true,
+  "split_info": {
+    "n_total": 9698,
+    "n_train": 7750,
+    "n_test": 1948,
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratify": "group_shuffle(groupe_bien)"
+  }
+}

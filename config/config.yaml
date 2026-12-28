@@ -1,0 +1,53 @@
+project:
+  name: tunisian-house-price-prediction
+  version: "0.1.0"
+  # S+N convention: nb_chambres = N, nb_pieces = N + 1 (bedrooms + living room)
+  sn_includes_salon: true
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  old_sources:
+    national_dir: data/raw/old/national
+    grand_tunis_dir: data/raw/old/grand_tunis
+  new_data_path: data/raw/new/scraped_listings.csv
+  outputs:
+    merged_23col: data/processed/merged_listings_23col.csv
+    clean_enriched: data/processed/dataset_immo_tunisie_clean.csv
+    train_ready: data/processed/dataset_immo_tunisie_train_ready.csv
+    cleaning_report: data/processed/cleaning_report.md
+
+scraping:
+  request_timeout: 20
+  min_delay_seconds: 1.5
+  max_delay_seconds: 3.5
+  max_retries: 2
+  max_items_per_source: 20
+  respect_robots_txt: true
+  mubawab_governorates:
+    - tunis
+    - ariana
+    - ben-arous
+    - la-manouba
+    - nabeul
+    - sousse-ville
+    - monastir
+    - sfax-ville
+    - bizerte
+
+cleaning:
+  bounds:
+    prix_dt: [50000, 10000000]
+    prix_m2: [300, 15000]
+    surface_m2: [30, 2500]
+    nb_chambres: [0, 10]
+    nb_salles_bain: [0, 8]
+  min_gouv_count: 10
+  min_ville_count: 5
+
+model:
+  test_size: 0.2
+  random_state: 42
+  use_log_target: true
+  model_path: models/house_price_model.joblib
+  metrics_path: reports/model_metrics.json
